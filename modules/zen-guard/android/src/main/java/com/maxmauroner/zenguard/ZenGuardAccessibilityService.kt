@@ -147,7 +147,10 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     }
 
     val appRuleEnforced = wholeApp.trackForegroundApp(event)
-    if (rootInActiveWindow?.packageName?.toString() != YOUTUBE_PACKAGE) youtube.cancelHomeVisit()
+    if (rootInActiveWindow?.packageName?.toString() != YOUTUBE_PACKAGE ||
+      (eventPackage != YOUTUBE_PACKAGE && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+        event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+    ) youtube.cancelHomeVisit()
     if (appRuleEnforced || wholeApp.hasRequestedCard || wholeApp.isClosingPackage(eventPackage)) return
     // The blocker is an accessibility overlay owned by this package. Ignore its own focus and
     // content events; treating them as an external app would immediately remove the blocker.

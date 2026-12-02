@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+import android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
 import android.view.accessibility.AccessibilityWindowInfo
 import java.time.Duration
 import org.junit.After
@@ -81,6 +82,102 @@ class YouTubeHomeServiceTest {
       advance(2_000)
     }
     assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
+  }
+
+  @Test fun `scrolling the same Home results keeps the deadline and reveals the tabs before switching`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    scrollEvent(tree)
+    advance(7_999)
+    assertTrue(shadowOf(tree.browse).performedActions.isEmpty())
+    assertNoClick(tree)
+    advance(1)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
+    assertNoClick(tree)
+    tree.bar.isVisibleToUser = true
+    tree.bottom.isVisibleToUser = true
+    contentEvent()
+    advance(1_000)
+    assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
+  }
+
+  @Test fun `an initially hidden results list cannot arm Home or reveal navigation`() {
+    val tree = homeTree(compact = true)
+    hideNavigation(tree)
+    enter(tree)
+    scrollEvent(tree)
+    advance(20_000)
+    assertFalse(preferences.youtubeHomeObserved)
+    assertTrue(shadowOf(tree.browse).performedActions.isEmpty())
+    assertNoClick(tree)
+  }
+
+  @Test fun `missing navigation without a results scroll cannot reveal the tabs`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    contentEvent()
+    advance(10_000)
+    assertTrue(shadowOf(tree.browse).performedActions.isEmpty())
+    assertNoClick(tree)
+  }
+
+  @Test fun `an unrelated scroll breaks Home continuity`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    scrollEvent(tree)
+    controller.get().onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_SCROLLED).apply {
+      packageName = YOUTUBE
+      shadowOf(this).setSourceNode(node())
+    })
+    advance(10_000)
+    assertTrue(shadowOf(tree.browse).performedActions.isEmpty())
+    assertNoClick(tree)
+  }
+
+  @Test fun `replacing the scrolled results list breaks Home continuity`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    val replacement = homeTree(compact = true)
+    hideNavigation(replacement)
+    showRoot(replacement.root)
+    scrollEvent(replacement)
+    advance(10_000)
+    assertTrue(shadowOf(replacement.browse).performedActions.isEmpty())
+    assertNoClick(replacement)
+  }
+
+  @Test fun `revealing navigation never switches without fresh positive Home detection`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    scrollEvent(tree)
+    advance(8_000)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
+    advance(3_000)
+    assertNoClick(tree)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
+  }
+
+  @Test fun `a window change while navigation is hidden breaks Home continuity`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    scrollEvent(tree)
+    controller.get().onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
+      packageName = YOUTUBE
+    })
+    advance(10_000)
+    assertTrue(shadowOf(tree.browse).performedActions.isEmpty())
+    assertNoClick(tree)
   }
 
   @Test fun `a failed Subscriptions click is attempted once for the visit`() {
@@ -480,12 +577,20 @@ class YouTubeHomeServiceTest {
     val subscriptions: AccessibilityNodeInfo,
     val content: AccessibilityNodeInfo,
     val bottomHome: AccessibilityNodeInfo,
+    val browse: AccessibilityNodeInfo,
+    val bottom: AccessibilityNodeInfo,
   )
 
   // Synthetic reconstruction of the captured YouTube 21.45.82 Home structure.
   private fun homeTree(subscriptionsFirst: Boolean = false, compact: Boolean = false): HomeTree {
     val root = node()
-    val browse = node().apply { viewIdResourceName = "$YOUTUBE:id/browse_fragment_layout_coordinator_layout" }
+    val browse = node().apply {
+      viewIdResourceName = "$YOUTUBE:id/browse_fragment_layout_coordinator_layout"
+      className = "android.widget.ScrollView"
+      isScrollable = true
+      addAction(ACTION_SCROLL_BACKWARD)
+      shadowOf(this).setOnPerformActionListener { action, _ -> action == ACTION_SCROLL_BACKWARD }
+    }
     val appbar = node().apply { viewIdResourceName = "$YOUTUBE:id/appbar_layout" }
     val bar = node().apply {
       viewIdResourceName = "$YOUTUBE:id/${if (compact) "home_tabs_bar" else "tabs_bar"}"
@@ -496,6 +601,7 @@ class YouTubeHomeServiceTest {
     val content = node().apply {
       viewIdResourceName = "$YOUTUBE:id/results"
       className = "android.support.v7.widget.RecyclerView"
+      isScrollable = true
     }
     val contents = node().apply {
       viewIdResourceName = "$YOUTUBE:id/${if (compact) "view_pager" else "pane_fragment_contents"}"
@@ -515,7 +621,7 @@ class YouTubeHomeServiceTest {
     shadowOf(browse).addChild(contents)
     shadowOf(root).addChild(browse)
     shadowOf(root).addChild(bottom)
-    return HomeTree(root, bar, home, subscriptions, content, bottomHome)
+    return HomeTree(root, bar, home, subscriptions, content, bottomHome, browse, bottom)
   }
 
   private fun topTab(label: String): AccessibilityNodeInfo = tab(label).apply {
@@ -550,6 +656,18 @@ class YouTubeHomeServiceTest {
       setRootInActiveWindow(root)
       setWindows(listOf(window))
     }
+  }
+
+  private fun hideNavigation(tree: HomeTree) {
+    tree.bar.isVisibleToUser = false
+    tree.bottom.isVisibleToUser = false
+  }
+
+  private fun scrollEvent(tree: HomeTree) {
+    controller.get().onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_SCROLLED).apply {
+      packageName = YOUTUBE
+      shadowOf(this).setSourceNode(tree.content)
+    })
   }
 
   private fun contentEvent() {

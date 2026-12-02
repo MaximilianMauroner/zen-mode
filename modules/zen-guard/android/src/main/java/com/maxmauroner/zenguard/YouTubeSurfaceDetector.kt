@@ -63,16 +63,12 @@ internal object YouTubeSurfaceDetector {
       it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/browse_fragment_layout_coordinator_layout"
     } ?: return unknown
     val browseNodes = visibleNodes(browse) ?: return unknown
-    val appBar = browseNodes.singleOrNull { it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/appbar_layout" }
-      ?: return unknown
-    if (topBar !in (visibleNodes(appBar) ?: return unknown)) return unknown
-    val contents = browseNodes.singleOrNull {
-      it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/pane_fragment_contents"
-    } ?: return unknown
-    val contentNodes = visibleNodes(contents) ?: return unknown
-    if (contentNodes.none {
+    if (topBar !in browseNodes) return unknown
+    val topTabNodes = visibleNodes(topBar) ?: return unknown
+    if (browseNodes.none {
         it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/results" &&
-          it.className?.toString() == "android.support.v7.widget.RecyclerView"
+          it.className?.toString() == "android.support.v7.widget.RecyclerView" &&
+          it !in topTabNodes
       }) return unknown
 
     val bar = nodes.singleOrNull { it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/pivot_bar" } ?: return unknown
@@ -83,10 +79,10 @@ internal object YouTubeSurfaceDetector {
       .toSet()
     if (selectedLabels != setOf("home")) return unknown
 
-    val tabs = visibleNodes(topBar)?.filter {
+    val tabs = topTabNodes.filter {
       it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/tabs_bar_text_tab_view" &&
         it.className?.toString() == "android.widget.Button"
-    } ?: return unknown
+    }
     val home = tabs.singleOrNull { controlLabels(it) == setOf("home") } ?: return unknown
     val subscriptions = tabs.singleOrNull {
       val labels = controlLabels(it)

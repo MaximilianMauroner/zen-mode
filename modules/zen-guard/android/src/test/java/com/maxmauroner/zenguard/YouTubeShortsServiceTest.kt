@@ -126,6 +126,24 @@ class YouTubeShortsServiceTest {
     assertEquals(1L, shortsInterventions())
   }
 
+  @Test fun `the dismissed YouTube window can disappear before its window removal event`() {
+    val tree = shortsTree(rowIndex = 2)
+    val window = shortsWindow(tree, pictureInPicture = true)
+    val foreground = foreignRoot()
+    val service = controller.get()
+    showPip(window, foreground)
+    service.onAccessibilityEvent(windowsChanged(window.id, AccessibilityEvent.WINDOWS_CHANGE_ADDED))
+    setPage(tree, 3)
+    service.onAccessibilityEvent(event(TYPE_VIEW_SCROLLED, tree.pager).apply { shadowOf(this).setWindowId(window.id) })
+    assertEquals(listOf(ACTION_DISMISS), shadowOf(tree.root).performedActions)
+    assertEquals(0L, shortsInterventions())
+    showRoot(foreground)
+    service.onAccessibilityEvent(event(TYPE_WINDOW_CONTENT_CHANGED, null).apply { shadowOf(this).setWindowId(window.id) })
+    assertEquals(1L, shortsInterventions())
+    service.onAccessibilityEvent(windowsChanged(window.id, AccessibilityEvent.WINDOWS_CHANGE_REMOVED))
+    assertEquals(1L, shortsInterventions())
+  }
+
   @Test fun `PiP waits until the system menu releases its dismiss action`() {
     val tree = shortsTree(rowIndex = 2)
     val window = shortsWindow(tree, pictureInPicture = true)

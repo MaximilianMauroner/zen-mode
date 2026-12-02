@@ -71,9 +71,10 @@ internal class YouTubeOwner(
       val elapsed = SystemClock.elapsedRealtime() - pending.requestedAtMs
       if (elapsed > 3_000L) {
         pipExit = null
-      } else if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && event.windowId == pending.windowId &&
-        (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_REMOVED != 0) &&
-        windows.none { it.id == pending.windowId }
+      } else if (event.windowId == pending.windowId && windows.none { it.id == pending.windowId } &&
+        (event.packageName?.toString() == YOUTUBE_PACKAGE ||
+          (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_REMOVED != 0)))
       ) {
         pipExit = null
         recordYouTubeShortsStats(pending.pageIndex, EnforcementStatsOutcome.SUCCESS)
@@ -81,7 +82,10 @@ internal class YouTubeOwner(
     }
     val window = pictureInPictureWindow(windows)
     if (window == null) {
-      if (pipWindowId != null && windows.none { it.id == pipWindowId }) resetShortsVisit()
+      if (pipWindowId != null && windows.none { it.id == pipWindowId }) {
+        resetShortsVisit()
+        stats.reset(EnforcementReason.YOUTUBE_SHORTS)
+      }
       pipWindowId = null
       return false
     }
@@ -157,6 +161,10 @@ internal class YouTubeOwner(
       scrollY = event?.scrollY ?: -1,
     )
     val pageIndex = page?.collectionItemInfo?.rowIndex ?: pagerTransitionIndex
+    if (pictureInPictureWindowId != null) runCatching {
+      if (Diagnostics.isRecording(service)) Diagnostics.record(service, "youtube_pip", JSONObject()
+        .put("pageIndex", pageIndex).put("dismissAvailable", root.actionList.any { it.id == AccessibilityNodeInfo.ACTION_DISMISS }))
+    }
     if (policy.next(
         isShorts = true,
         pageIndex = pageIndex,
@@ -196,7 +204,6 @@ internal class YouTubeOwner(
     exitResult.clear()
     shortsWindowId = null
     shortsPagerNode = null
-    stats.reset(EnforcementReason.YOUTUBE_SHORTS)
   }
 
   fun reset() {

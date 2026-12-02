@@ -9,6 +9,7 @@ internal data class YouTubeScreen(
 
 internal object YouTubeSurfaceDetector {
   private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
+  private val topTabsBarIds = setOf("$YOUTUBE_PACKAGE:id/tabs_bar", "$YOUTUBE_PACKAGE:id/home_tabs_bar")
   private val preservedIds = listOf(
     "watch_player", "player_control", "search_edit", "search_query", "search_results",
     "search_suggestions", "channel_header", "channel_page", "channel_profile",
@@ -51,7 +52,7 @@ internal object YouTubeSurfaceDetector {
     if (nodes.any { it.className?.toString() == "android.widget.EditText" }) {
       return YouTubeScreen(YouTubeSurface.OTHER)
     }
-    val topBar = nodes.singleOrNull { it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/tabs_bar" }
+    val topBar = nodes.singleOrNull { it.viewIdResourceName in topTabsBarIds }
       ?: return YouTubeScreen(YouTubeSurface.UNKNOWN)
     return inspectTopTabs(nodes, topBar)
   }

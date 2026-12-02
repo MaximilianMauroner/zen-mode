@@ -285,6 +285,30 @@ class YouTubeHomeServiceTest {
     assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
   }
 
+  @Test fun `Home tabs bar from the current YouTube layout records readiness and switches to Subs`() {
+    preferences.observationMode = true
+    val tree = homeTree(barId = "home_tabs_bar")
+    enter(tree)
+    advance(20_000)
+    assertTrue(preferences.youtubeHomeObserved)
+    assertNoClick(tree)
+    preferences.observationMode = false
+    contentEvent()
+    advance(9_999)
+    assertNoClick(tree)
+    advance(1)
+    assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
+  }
+
+  @Test fun `two recognized Home tabs bars are ambiguous`() {
+    val tree = homeTree(barId = "home_tabs_bar")
+    shadowOf(tree.root).addChild(node().apply { viewIdResourceName = "$YOUTUBE:id/tabs_bar" })
+    enter(tree)
+    advance(10_000)
+    assertFalse(preferences.youtubeHomeObserved)
+    assertNoClick(tree)
+  }
+
   @Test fun `disabled Home never navigates even with a previously observed signal`() {
     preferences.youtubeHomeEnabled = false
     val tree = homeTree()
@@ -439,11 +463,14 @@ class YouTubeHomeServiceTest {
   )
 
   // Synthetic reconstruction of the captured YouTube 21.45.82 Home structure.
-  private fun homeTree(subscriptionsFirst: Boolean = false): HomeTree {
+  private fun homeTree(subscriptionsFirst: Boolean = false, barId: String = "tabs_bar"): HomeTree {
     val root = node()
     val browse = node().apply { viewIdResourceName = "$YOUTUBE:id/browse_fragment_layout_coordinator_layout" }
     val appbar = node().apply { viewIdResourceName = "$YOUTUBE:id/appbar_layout" }
-    val bar = node().apply { viewIdResourceName = "$YOUTUBE:id/tabs_bar" }
+    val bar = node().apply {
+      viewIdResourceName = "$YOUTUBE:id/$barId"
+      className = "android.widget.HorizontalScrollView"
+    }
     val home = topTab("Home").apply { isSelected = true }
     val subscriptions = topTab("Subs")
     val content = node().apply {

@@ -7,6 +7,8 @@ internal data class YouTubeScreen(
   val subscriptions: AccessibilityNodeInfo? = null,
   val results: AccessibilityNodeInfo? = null,
   val revealNavigation: AccessibilityNodeInfo? = null,
+  val browse: AccessibilityNodeInfo? = null,
+  val incompleteWindowId: Int? = null,
 )
 
 internal object YouTubeSurfaceDetector {
@@ -48,7 +50,10 @@ internal object YouTubeSurfaceDetector {
     if (root.packageName?.toString() != YOUTUBE_PACKAGE || !root.isVisibleToUser) {
       return YouTubeScreen(YouTubeSurface.UNKNOWN)
     }
-    val nodes = visibleNodes(root) ?: return YouTubeScreen(YouTubeSurface.UNKNOWN)
+    var unavailableChild = false
+    val nodes = visibleNodes(root) { unavailableChild = true } ?: return YouTubeScreen(
+      YouTubeSurface.UNKNOWN, incompleteWindowId = root.windowId.takeIf { unavailableChild },
+    )
     val surface = detect(nodes.map(::signal))
     if (surface != YouTubeSurface.UNKNOWN) return YouTubeScreen(surface)
     if (nodes.any { it.className?.toString() == "android.widget.EditText" }) {
@@ -78,18 +83,22 @@ internal object YouTubeSurfaceDetector {
       if (results in topTabNodes) return unknown
       selectedHomeSubscriptions(topTabNodes) ?: return unknown
     } else null
-    if (pivotBar != null) {
+    val bottomHomeSelected = if (pivotBar != null) {
       val navigation = visibleNodes(pivotBar) ?: return unknown
       val selectedLabels = navigation.filter { it.isSelected }
         .flatMap { labels(signal(it)) }
         .filter(navigationLabels::contains)
         .toSet()
-      if (selectedLabels != setOf("home")) return unknown
-    }
-    if (subscriptions != null && pivotBar != null) return YouTubeScreen(YouTubeSurface.HOME, subscriptions, results)
+      if (selectedLabels.isNotEmpty() && selectedLabels != setOf("home")) return unknown
+      selectedLabels == setOf("home")
+    } else false
+    if (subscriptions != null && bottomHomeSelected) return YouTubeScreen(YouTubeSurface.HOME, subscriptions, results)
     // Missing navigation is only a continuity signal for a previously identified results list.
     if (!results.isScrollable) return unknown
-    return YouTubeScreen(YouTubeSurface.UNKNOWN, results = results, revealNavigation = browse)
+    return YouTubeScreen(
+      YouTubeSurface.UNKNOWN, results = results, browse = browse,
+      revealNavigation = if (subscriptions == null) browse else results,
+    )
   }
 
   private fun selectedHomeSubscriptions(topTabNodes: List<AccessibilityNodeInfo>): AccessibilityNodeInfo? {
@@ -120,7 +129,7 @@ internal object YouTubeSurfaceDetector {
     selected = node.isSelected,
   )
 
-  private fun visibleNodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo>? {
+  private fun visibleNodes(root: AccessibilityNodeInfo, onUnavailableChild: () -> Unit = {}): List<AccessibilityNodeInfo>? {
     val nodes = mutableListOf<AccessibilityNodeInfo>()
     val pending = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
     pending.add(root to 0)
@@ -130,7 +139,10 @@ internal object YouTubeSurfaceDetector {
       if (nodes.size >= 500 || depth > 36 || node.packageName?.toString() != YOUTUBE_PACKAGE) return null
       nodes.add(node)
       for (index in 0 until node.childCount) {
-        val child = node.getChild(index) ?: return null
+        val child = node.getChild(index) ?: run {
+          onUnavailableChild()
+          return null
+        }
         pending.add(child to depth + 1)
       }
     }

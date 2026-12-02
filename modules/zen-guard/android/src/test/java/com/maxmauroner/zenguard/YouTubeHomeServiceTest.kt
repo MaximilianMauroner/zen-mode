@@ -103,6 +103,76 @@ class YouTubeHomeServiceTest {
     assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
   }
 
+  @Test fun `the collapsing pivot bar without visible selected controls preserves the results identity`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    tree.bar.isVisibleToUser = false
+    contentEvent()
+    tree.bottomHome.isVisibleToUser = false
+    contentEvent()
+    scrollEvent(tree)
+    tree.bottom.isVisibleToUser = false
+    contentEvent()
+    advance(8_000)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
+    assertNoClick(tree)
+    tree.bar.isVisibleToUser = true
+    tree.bottom.isVisibleToUser = true
+    tree.bottomHome.isVisibleToUser = true
+    contentEvent()
+    advance(1_000)
+    assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
+  }
+
+  @Test fun `a brief unavailable child during a scroll preserves the confirmed results visit`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    withUnavailableChild(tree.root) {
+      contentEvent()
+      advance(100)
+    }
+    scrollEvent(tree)
+    advance(7_900)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
+  }
+
+  @Test fun `an incomplete tree that does not recover promptly loses Home attribution`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    withUnavailableChild(tree.root) {
+      contentEvent()
+      advance(301)
+    }
+    scrollEvent(tree)
+    advance(10_000)
+    assertTrue(shadowOf(tree.browse).performedActions.isEmpty())
+    assertNoClick(tree)
+  }
+
+  @Test fun `the expanded top bar still requires the results scroll to reveal the bottom bar`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    scrollEvent(tree)
+    advance(8_000)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
+    tree.bar.isVisibleToUser = true
+    contentEvent()
+    advance(1_000)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.content).performedActions)
+    assertNoClick(tree)
+    tree.bottom.isVisibleToUser = true
+    contentEvent()
+    advance(1_000)
+    assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
+  }
+
   @Test fun `an initially hidden results list cannot arm Home or reveal navigation`() {
     val tree = homeTree(compact = true)
     hideNavigation(tree)
@@ -602,6 +672,8 @@ class YouTubeHomeServiceTest {
       viewIdResourceName = "$YOUTUBE:id/results"
       className = "android.support.v7.widget.RecyclerView"
       isScrollable = true
+      addAction(ACTION_SCROLL_BACKWARD)
+      shadowOf(this).setOnPerformActionListener { action, _ -> action == ACTION_SCROLL_BACKWARD }
     }
     val contents = node().apply {
       viewIdResourceName = "$YOUTUBE:id/${if (compact) "view_pager" else "pane_fragment_contents"}"
@@ -655,6 +727,18 @@ class YouTubeHomeServiceTest {
     shadowOf(controller.get()).apply {
       setRootInActiveWindow(root)
       setWindows(listOf(window))
+    }
+  }
+
+  private fun withUnavailableChild(root: AccessibilityNodeInfo, block: () -> Unit) {
+    val shadow = shadowOf(root)
+    val field = shadow.javaClass.getDeclaredField("children").apply { isAccessible = true }
+    val children = field.get(shadow) as List<*>
+    field.set(shadow, children + listOf(null))
+    try {
+      block()
+    } finally {
+      field.set(shadow, children)
     }
   }
 

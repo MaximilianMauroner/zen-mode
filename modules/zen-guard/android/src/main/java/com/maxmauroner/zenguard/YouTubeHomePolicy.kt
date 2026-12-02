@@ -13,9 +13,12 @@ internal class YouTubeHomePolicy {
   private var results: AccessibilityNodeInfo? = null
   private var hiddenNavigation = false
   private var resultsScrolled = false
+  private var incompleteSince: Long? = null
 
   val canRevealNavigation: Boolean
-    get() = hiddenNavigation && resultsScrolled
+    get() = incompleteSince == null && hiddenNavigation && resultsScrolled
+
+  fun matchesResults(node: AccessibilityNodeInfo): Boolean = node == results
 
   fun observe(
     surface: YouTubeSurface,
@@ -24,11 +27,26 @@ internal class YouTubeHomePolicy {
     nowElapsedMs: Long,
     currentResults: AccessibilityNodeInfo? = null,
     resultsScroll: Boolean = false,
+    incompleteWindowId: Int? = null,
   ): YouTubeHomeVisit? {
     if (!enabled || !observed) {
       reset()
       return null
     }
+    if (incompleteWindowId != null) {
+      val since = incompleteSince ?: nowElapsedMs
+      if (results?.windowId == incompleteWindowId && nowElapsedMs - since <= INCOMPLETE_READ_GRACE_MS) {
+        incompleteSince = since
+        resultsScrolled = resultsScrolled || resultsScroll
+        return visit
+      }
+      reset()
+      return null
+    }
+    incompleteSince?.let { since ->
+      if (nowElapsedMs - since > INCOMPLETE_READ_GRACE_MS || currentResults != results) reset()
+    }
+    incompleteSince = null
     if (surface == YouTubeSurface.HOME) {
       if (results != null && (results?.windowId != currentResults?.windowId ||
           (hiddenNavigation && results != currentResults))) reset()
@@ -52,5 +70,10 @@ internal class YouTubeHomePolicy {
     results = null
     hiddenNavigation = false
     resultsScrolled = false
+    incompleteSince = null
+  }
+
+  private companion object {
+    const val INCOMPLETE_READ_GRACE_MS = 300L
   }
 }

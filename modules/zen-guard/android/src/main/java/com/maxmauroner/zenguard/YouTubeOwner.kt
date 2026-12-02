@@ -23,7 +23,7 @@ internal class YouTubeOwner(
   }
   private val homePolicy = YouTubeHomePolicy()
   private var homeActionVisit: YouTubeHomeVisit? = null
-  private var homeRevealAttempted = false
+  private val homeRevealTargets = mutableSetOf<AccessibilityNodeInfo>()
   private val homeDeadline = DeadlineTask(Handler(Looper.getMainLooper()), decide = ::onHomeDeadline)
   private val policy = EnforcementStateMachine()
   private val pager = YouTubeShortsPager()
@@ -129,8 +129,12 @@ internal class YouTubeOwner(
     ) cancelHomeVisit()
     val isScroll = event?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
     val source = if (isScroll) event?.source else null
-    val resultsScroll = source != null && source == screen.results
-    if (screen.surface == YouTubeSurface.UNKNOWN && isScroll && !resultsScroll && source != screen.revealNavigation) {
+    val resultsScroll = source != null && if (screen.incompleteWindowId != null) {
+      homePolicy.matchesResults(source)
+    } else source == screen.results
+    if (screen.surface == YouTubeSurface.UNKNOWN && isScroll && !resultsScroll &&
+      (source == null || source != screen.browse)
+    ) {
       cancelHomeVisit()
     }
     val visit = currentHomeVisit(screen, resultsScroll)
@@ -143,11 +147,12 @@ internal class YouTubeOwner(
 
   private fun currentHomeVisit(screen: YouTubeScreen, resultsScroll: Boolean = false): YouTubeHomeVisit? = homePolicy.observe(
     screen.surface, homeEnabled(), preferences.youtubeHomeObserved, SystemClock.elapsedRealtime(), screen.results, resultsScroll,
+    screen.incompleteWindowId,
   )
 
   private fun scheduleHomeVisit(visit: YouTubeHomeVisit) {
     homeActionVisit = visit
-    homeRevealAttempted = false
+    homeRevealTargets.clear()
     homeDeadline.scheduleAt(visit.deadlineElapsedMs)
   }
 
@@ -171,14 +176,17 @@ internal class YouTubeOwner(
       scheduleHomeVisit(visit)
       return DeadlineDecision.Complete
     }
+    if (screen.incompleteWindowId != null) return DeadlineDecision.RetryAfter(100L)
     if (screen.surface == YouTubeSurface.HOME) {
       val clicked = screen.subscriptions?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
       runCatching { Diagnostics.record(service, "youtube_action", JSONObject().put("action", "leave_home").put("clicked", clicked), true) }
       return DeadlineDecision.Complete
     }
-    if (!homePolicy.canRevealNavigation || homeRevealAttempted) return DeadlineDecision.Complete
-    homeRevealAttempted = true
-    val revealed = screen.revealNavigation?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) == true
+    val target = screen.revealNavigation ?: return DeadlineDecision.Complete
+    if (!homePolicy.canRevealNavigation || homeRevealTargets.size >= 2 || !homeRevealTargets.add(target)) {
+      return DeadlineDecision.Complete
+    }
+    val revealed = target.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
     runCatching { Diagnostics.record(service, "youtube_action", JSONObject().put("action", "reveal_home_navigation").put("scrolled", revealed), true) }
     return if (revealed) DeadlineDecision.RetryAfter(1_000L) else DeadlineDecision.Complete
   }
@@ -187,7 +195,7 @@ internal class YouTubeOwner(
     homeDeadline.cancel()
     homePolicy.reset()
     homeActionVisit = null
-    homeRevealAttempted = false
+    homeRevealTargets.clear()
   }
 
   private fun recordYouTubeShortsStats(pageIndex: Int?, outcome: EnforcementStatsOutcome): Boolean {

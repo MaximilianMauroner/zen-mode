@@ -3,12 +3,14 @@ package com.maxmauroner.zenguard
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import org.json.JSONObject
 
 internal class YouTubeOwner(
@@ -28,6 +30,10 @@ internal class YouTubeOwner(
   private val policy = EnforcementStateMachine()
   private val pager = YouTubeShortsPager()
   private val exitResult = YouTubeShortsExitResult()
+  private var shortsWindowId: Int? = null
+  private var shortsPagerNode: AccessibilityNodeInfo? = null
+  private var pipWindowId: Int? = null
+  private var pipExit: PictureInPictureExit? = null
   private lateinit var resultOverlay: YouTubeShortsResultOverlay
 
   fun onServiceConnected(preferences: ZenGuardPreferences) {
@@ -46,25 +52,81 @@ internal class YouTubeOwner(
       cancelHomeVisit()
       return
     }
-    val nowMs = System.currentTimeMillis()
-    preferences.recordEvent(nowMs)
     val screen = YouTubeSurfaceDetector.inspect(root)
     observeHome(screen, event)
+    observeShorts(root, event, screen.surface)
+  }
+
+  fun backgrounded() {
+    cancelHomeVisit()
+    val window = pictureInPictureWindow(service.windows)
+    if (window == null || window.id != shortsWindowId) resetShortsVisit()
+    if (::resultOverlay.isInitialized) resultOverlay.hide()
+  }
+
+  fun observePictureInPicture(event: AccessibilityEvent): Boolean {
+    val windows = service.windows
+    val pending = pipExit
+    if (pending != null) {
+      val elapsed = SystemClock.elapsedRealtime() - pending.requestedAtMs
+      if (elapsed > 3_000L) {
+        pipExit = null
+      } else if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && event.windowId == pending.windowId &&
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_REMOVED != 0) &&
+        windows.none { it.id == pending.windowId }
+      ) {
+        pipExit = null
+        recordYouTubeShortsStats(pending.pageIndex, EnforcementStatsOutcome.SUCCESS)
+      }
+    }
+    val window = pictureInPictureWindow(windows)
+    if (window == null) {
+      if (pipWindowId != null && windows.none { it.id == pipWindowId }) resetShortsVisit()
+      pipWindowId = null
+      return false
+    }
+    pipWindowId = window.id
+    val root = window.root ?: return true
+    if (root.packageName?.toString() != YOUTUBE_PACKAGE || !root.isVisibleToUser) return true
+    val sourceEvent = event.takeIf { it.packageName?.toString() == YOUTUBE_PACKAGE && it.windowId == window.id }
+    observeShorts(root, sourceEvent, YouTubeSurfaceDetector.inspect(root).surface, window.id)
+    return true
+  }
+
+  private fun pictureInPictureWindow(windows: List<AccessibilityWindowInfo>): AccessibilityWindowInfo? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+    return windows.singleOrNull {
+      it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isInPictureInPictureMode &&
+        it.root?.packageName?.toString() == YOUTUBE_PACKAGE
+    }
+  }
+
+  private fun observeShorts(
+    root: AccessibilityNodeInfo,
+    event: AccessibilityEvent?,
+    surface: YouTubeSurface,
+    pictureInPictureWindowId: Int? = null,
+  ) {
+    val nowMs = System.currentTimeMillis()
+    preferences.recordEvent(nowMs)
     val nodes = snapshotNodeSignals(root)
     val result = ShortsDetector.detect(nodes)
     runCatching {
       if (Diagnostics.isRecording(service)) Diagnostics.record(service, "youtube", JSONObject()
-        .put("surface", screen.surface.name).put("shorts", result.isShortsViewer).put("reason", result.reason)
+        .put("surface", surface.name).put("shorts", result.isShortsViewer).put("reason", result.reason)
+        .put("pictureInPicture", pictureInPictureWindowId != null)
         .put("observationMode", preferences.observationMode).put("shortsEnabled", preferences.shortsEnabled)
         .put("homeEnabled", preferences.youtubeHomeEnabled).put("homeObserved", preferences.youtubeHomeObserved))
     }
     if (!result.isShortsViewer) {
-      exitResult.confirmed(screen.surface, SystemClock.elapsedRealtime())?.let { exit ->
+      exitResult.confirmed(surface, SystemClock.elapsedRealtime())?.let { exit ->
         recordYouTubeShortsStats(exit.pageIndex, EnforcementStatsOutcome.SUCCESS)
         resultOverlay.show()
       }
       policy.reset()
       pager.reset()
+      shortsWindowId = null
+      shortsPagerNode = null
       stats.reset(EnforcementReason.YOUTUBE_SHORTS)
       return
     }
@@ -74,9 +136,19 @@ internal class YouTubeOwner(
       stats.reset(EnforcementReason.YOUTUBE_SHORTS)
       return
     }
-    // The pager's collection row stays constant during playback and changes with the video.
-    val page = root.findAccessibilityNodeInfosByViewId("$YOUTUBE_PACKAGE:id/reel_player_page_container")
-      .firstOrNull { it.isVisibleToUser }
+    val windowId = pictureInPictureWindowId ?: root.windowId
+    val currentPager = root.findAccessibilityNodeInfosByViewId("$YOUTUBE_PACKAGE:id/reel_recycler")
+      .singleOrNull { it.isVisibleToUser }
+    if (shortsWindowId != windowId || (shortsPagerNode != null && currentPager != null && shortsPagerNode != currentPager)) {
+      resetShortsVisit()
+    }
+    shortsWindowId = windowId
+    if (currentPager != null) shortsPagerNode = currentPager
+    val pageRoot = if (pictureInPictureWindowId != null) currentPager ?: return else root
+    val pages = pageRoot.findAccessibilityNodeInfosByViewId("$YOUTUBE_PACKAGE:id/reel_player_page_container")
+      .filter { it.isVisibleToUser }
+    val page = if (pictureInPictureWindowId != null) pages.singleOrNull() else pages.firstOrNull()
+    if (pictureInPictureWindowId != null && (page?.collectionItemInfo?.rowIndex ?: -1) < 0) return
     val pagerTransitionIndex = pager.stablePageIndex(
       isViewScrolled = event?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED,
       sourceViewId = event?.source?.viewIdResourceName,
@@ -92,6 +164,10 @@ internal class YouTubeOwner(
         pagerTransitionIndex = pagerTransitionIndex,
       ) == EnforcementAction.LEAVE_SHORTS
     ) {
+      if (pictureInPictureWindowId != null) {
+        dismissPictureInPicture(root, pictureInPictureWindowId)
+        return
+      }
       // Back/Home can put Premium Shorts into PiP. Use YouTube's own Home tab instead.
       val tabs = root.findAccessibilityNodeInfosByViewId("$YOUTUBE_PACKAGE:id/pivot_bar").firstOrNull()
       val homeTab = tabs?.getChild(0)?.getChild(0)
@@ -103,11 +179,31 @@ internal class YouTubeOwner(
     }
   }
 
-  fun reset() {
-    cancelHomeVisit()
+  private fun dismissPictureInPicture(root: AccessibilityNodeInfo, windowId: Int) {
+    if (!canEnforce() || pipExit?.windowId == windowId) return
+    if (root.actionList.none { it.id == AccessibilityNodeInfo.ACTION_DISMISS }) return
+    val pageIndex = policy.pendingExitPageIndex() ?: return
+    val dismissed = root.performAction(AccessibilityNodeInfo.ACTION_DISMISS)
+    runCatching { Diagnostics.record(service, "youtube_action", JSONObject().put("action", "dismiss_pip_shorts").put("dismissed", dismissed), true) }
+    if (dismissed) pipExit = PictureInPictureExit(windowId, pageIndex, SystemClock.elapsedRealtime())
+  }
+
+  private data class PictureInPictureExit(val windowId: Int, val pageIndex: Int, val requestedAtMs: Long)
+
+  private fun resetShortsVisit() {
     policy.reset()
     pager.reset()
     exitResult.clear()
+    shortsWindowId = null
+    shortsPagerNode = null
+    stats.reset(EnforcementReason.YOUTUBE_SHORTS)
+  }
+
+  fun reset() {
+    cancelHomeVisit()
+    resetShortsVisit()
+    pipWindowId = null
+    pipExit = null
     if (::resultOverlay.isInitialized) resultOverlay.hide()
   }
 

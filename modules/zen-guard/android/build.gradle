@@ -20,6 +20,17 @@ android {
   }
 }
 
+repositories {
+  exclusiveContent {
+    forRepository {
+      maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+    }
+    filter {
+      includeModule('org.robolectric', 'nativeruntime-dist-compat')
+    }
+  }
+}
+
 dependencies {
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'org.robolectric:robolectric:4.16.1'

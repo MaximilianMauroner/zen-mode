@@ -15,7 +15,7 @@ internal class YouTubeHomePolicy {
   private var resultsScrolled = false
   private var incompleteSince: Long? = null
 
-  val canRevealNavigation: Boolean
+  val hasScrolledHomeContinuity: Boolean
     get() = incompleteSince == null && hiddenNavigation && resultsScrolled
 
   fun matchesResults(node: AccessibilityNodeInfo): Boolean = node == results
@@ -43,7 +43,6 @@ internal class YouTubeHomePolicy {
       reset()
       return null
     }
-    // Only consecutive incomplete reads are bounded in time; a complete read must show the same results.
     if (incompleteSince != null && currentResults != results) reset()
     incompleteSince = null
     if (surface == YouTubeSurface.HOME) {

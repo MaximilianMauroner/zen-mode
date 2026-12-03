@@ -37,7 +37,6 @@ internal class EnforcementStateMachine(private val cooldownMs: Long = 900) {
     return leaveShorts(nowMs, pageIndex, canAct)
   }
 
-  // An exit the caller cannot act on yet stays pending without starting the cooldown.
   private fun leaveShorts(nowMs: Long, pageIndex: Int?, canAct: Boolean): EnforcementAction {
     if (canAct && lastActionAt?.let { nowMs - it < cooldownMs } == true) return EnforcementAction.NONE
     exitPending = true

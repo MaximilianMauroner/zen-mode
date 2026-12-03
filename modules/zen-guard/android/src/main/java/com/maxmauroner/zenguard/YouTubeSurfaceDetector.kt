@@ -105,7 +105,6 @@ internal object YouTubeSurfaceDetector {
       selectedLabels == setOf("home")
     } else false
     if (subscriptions != null && bottomHomeSelected) return YouTubeScreen(YouTubeSurface.HOME, subscriptions, results)
-    // Missing navigation is only a continuity signal for a previously identified results list.
     if (!results.isScrollable) return unknown
     return YouTubeScreen(
       YouTubeSurface.UNKNOWN, results = results, browse = browse,

@@ -1,6 +1,5 @@
 package com.maxmauroner.zenguard
 
-/** A result requires a recognized Home destination, not merely absent Shorts IDs. */
 internal class YouTubeShortsExitResult(private val confirmationWindowMs: Long = 3_000L) {
   data class ConfirmedExit(val pageIndex: Int?)
   private var pendingPageIndex: Int? = null

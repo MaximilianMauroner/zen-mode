@@ -28,6 +28,7 @@ internal class YouTubeOwner(
   private val homeRevealTargets = mutableSetOf<AccessibilityNodeInfo>()
   private var homeScrolledAt: Long? = null
   private var homeRevealedAt: Long? = null
+  private var homeSubscriptionsAttempted = false
   private val homeDeadline = DeadlineTask(Handler(Looper.getMainLooper()), decide = ::onHomeDeadline)
   private val policy = EnforcementStateMachine()
   private val pager = YouTubeShortsPager()
@@ -264,6 +265,7 @@ internal class YouTubeOwner(
     homeRevealTargets.clear()
     homeScrolledAt = null
     homeRevealedAt = null
+    homeSubscriptionsAttempted = false
     homeDeadline.scheduleAt(visit.deadlineElapsedMs)
   }
 
@@ -288,27 +290,37 @@ internal class YouTubeOwner(
       return DeadlineDecision.Complete
     }
     if (screen.incompleteWindowId != null) return DeadlineDecision.RetryAfter(100L)
-    if (screen.surface == YouTubeSurface.HOME) {
-      val clicked = screen.subscriptions?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
-      runCatching { Diagnostics.record(service, "youtube_action", JSONObject().put("action", "leave_home").put("clicked", clicked), true) }
+    if (screen.surface != YouTubeSurface.HOME && !homePolicy.hasScrolledHomeContinuity) {
       return DeadlineDecision.Complete
     }
-    // Reveal only while the list rests. A scroll that starts after the reveal settles is the user's, so a new round may begin.
     val nowMs = SystemClock.elapsedRealtime()
+    val remainingMs = visit.deadlineElapsedMs + HOME_NAVIGATION_RECOVERY_MS - nowMs
+    if (remainingMs <= 0) {
+      service.exitEnforcedApp(YOUTUBE_PACKAGE)
+      runCatching { Diagnostics.record(service, "youtube_action", JSONObject().put("action", "exit_home_app"), true) }
+      return DeadlineDecision.Complete
+    }
+    if (screen.surface == YouTubeSurface.HOME) {
+      if (!homeSubscriptionsAttempted) {
+        homeSubscriptionsAttempted = true
+        val clicked = screen.subscriptions?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        runCatching { Diagnostics.record(service, "youtube_action", JSONObject().put("action", "leave_home").put("clicked", clicked), true) }
+      }
+      return DeadlineDecision.RetryAfter(remainingMs)
+    }
     val scrolledAt = homeScrolledAt
     if (scrolledAt != null && nowMs - scrolledAt < HOME_SCROLL_REST_MS) {
       if (homeRevealedAt.let { it == null || scrolledAt - it >= HOME_SCROLL_REST_MS }) homeRevealTargets.clear()
-      return DeadlineDecision.RetryAfter(HOME_SCROLL_REST_MS - (nowMs - scrolledAt))
+      return DeadlineDecision.RetryAfter(minOf(remainingMs, HOME_SCROLL_REST_MS - (nowMs - scrolledAt)))
     }
-    val target = screen.revealNavigation ?: return DeadlineDecision.Complete
-    if (!homePolicy.canRevealNavigation || homeRevealTargets.size >= 2 || !homeRevealTargets.add(target)) {
-      return DeadlineDecision.Complete
+    val target = screen.revealNavigation
+    if (target == null || homeRevealTargets.size >= 2 || !homeRevealTargets.add(target)) {
+      return DeadlineDecision.RetryAfter(minOf(remainingMs, HOME_SCROLL_REST_MS))
     }
     val revealed = target.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
     runCatching { Diagnostics.record(service, "youtube_action", JSONObject().put("action", "reveal_home_navigation").put("scrolled", revealed), true) }
-    if (!revealed) return DeadlineDecision.Complete
-    homeRevealedAt = nowMs
-    return DeadlineDecision.RetryAfter(1_000L)
+    if (revealed) homeRevealedAt = nowMs
+    return DeadlineDecision.RetryAfter(minOf(remainingMs, 1_000L))
   }
 
   fun cancelHomeVisit() {
@@ -318,6 +330,7 @@ internal class YouTubeOwner(
     homeRevealTargets.clear()
     homeScrolledAt = null
     homeRevealedAt = null
+    homeSubscriptionsAttempted = false
   }
 
   private fun recordYouTubeShortsStats(pageIndex: Int?, outcome: EnforcementStatsOutcome): Boolean {
@@ -328,5 +341,6 @@ internal class YouTubeOwner(
   private companion object {
     const val YOUTUBE_PACKAGE = "com.google.android.youtube"
     const val HOME_SCROLL_REST_MS = 500L
+    const val HOME_NAVIGATION_RECOVERY_MS = 3_000L
   }
 }

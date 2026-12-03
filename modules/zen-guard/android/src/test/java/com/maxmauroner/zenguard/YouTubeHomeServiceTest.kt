@@ -1,5 +1,6 @@
 package com.maxmauroner.zenguard
 
+import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
@@ -167,6 +168,80 @@ class YouTubeHomeServiceTest {
     assertNoClick(tree)
   }
 
+  @Test fun `nonstop Home scrolling cannot postpone enforcement beyond the recovery window`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    repeat(27) {
+      scrollEvent(tree)
+      advance(400)
+    }
+    scrollEvent(tree)
+    advance(199)
+    assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
+    advance(1)
+    assertEquals(listOf(GLOBAL_ACTION_HOME), shadowOf(controller.get()).globalActionsPerformed)
+    repeat(30) {
+      scrollEvent(tree)
+      advance(400)
+    }
+    assertEquals(listOf(GLOBAL_ACTION_HOME), shadowOf(controller.get()).globalActionsPerformed)
+    assertNoClick(tree)
+  }
+
+  @Test fun `an unsuccessful reveal cannot leave the confirmed feed scrollable indefinitely`() {
+    val tree = homeTree(compact = true)
+    shadowOf(tree.browse).setOnPerformActionListener { _, _ -> false }
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    scrollEvent(tree)
+    advance(10_999)
+    assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
+    advance(1)
+    assertEquals(listOf(GLOBAL_ACTION_HOME), shadowOf(controller.get()).globalActionsPerformed)
+  }
+
+  @Test fun `a preserved surface at the recovery deadline prevents leaving YouTube`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    scrollEvent(tree)
+    advance(10_900)
+    shadowOf(tree.root).addChild(node().apply { viewIdResourceName = "$YOUTUBE:id/search_results" })
+    advance(100)
+    assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
+    assertNoClick(tree)
+  }
+
+  @Test fun `ambiguous navigation at the recovery deadline prevents leaving YouTube`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    scrollEvent(tree)
+    advance(10_900)
+    tree.bar.isVisibleToUser = true
+    tree.subscriptions.isSelected = true
+    advance(100)
+    assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
+    assertNoClick(tree)
+  }
+
+  @Test fun `an incomplete tree at the recovery deadline cannot authorize an exit`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    scrollEvent(tree)
+    advance(10_900)
+    withUnavailableChild(tree.root) { advance(500) }
+    assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
+    assertNoClick(tree)
+  }
+
   @Test fun `a reveal undone by more scrolling is repeated once the list rests`() {
     val tree = homeTree(compact = true)
     enter(tree)
@@ -234,6 +309,7 @@ class YouTubeHomeServiceTest {
     assertFalse(preferences.youtubeHomeObserved)
     assertTrue(shadowOf(tree.browse).performedActions.isEmpty())
     assertNoClick(tree)
+    assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
   }
 
   @Test fun `missing navigation without a results scroll cannot reveal the tabs`() {
@@ -245,6 +321,7 @@ class YouTubeHomeServiceTest {
     advance(10_000)
     assertTrue(shadowOf(tree.browse).performedActions.isEmpty())
     assertNoClick(tree)
+    assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
   }
 
   @Test fun `an unrelated scroll breaks Home continuity`() {
@@ -302,7 +379,7 @@ class YouTubeHomeServiceTest {
     assertNoClick(tree)
   }
 
-  @Test fun `a failed Subscriptions click is attempted once for the visit`() {
+  @Test fun `a failed Subscriptions click is attempted once before leaving YouTube`() {
     val tree = homeTree()
     shadowOf(tree.subscriptions).setOnPerformActionListener { _, _ -> false }
     enter(tree)
@@ -310,7 +387,27 @@ class YouTubeHomeServiceTest {
     contentEvent()
     advance(10_000)
     assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
+    assertEquals(listOf(GLOBAL_ACTION_HOME), shadowOf(controller.get()).globalActionsPerformed)
+  }
+
+  @Test fun `a confirmed Subscriptions switch cancels the recovery deadline`() {
+    val tree = homeTree()
+    enter(tree)
+    advance(10_000)
+    assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
+    tree.home.isSelected = false
+    tree.subscriptions.isSelected = true
+    advance(3_000)
     assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
+  }
+
+  @Test fun `a successful click without a confirmed switch still ends the Home visit`() {
+    val tree = homeTree()
+    enter(tree)
+    advance(10_000)
+    assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
+    advance(3_000)
+    assertEquals(listOf(GLOBAL_ACTION_HOME), shadowOf(controller.get()).globalActionsPerformed)
   }
 
   @Test fun `deadline resolves the current tree instead of clicking a stale target`() {

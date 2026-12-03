@@ -18,6 +18,7 @@ import android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Button
+import android.widget.TextView
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -106,6 +107,19 @@ class XServiceBehaviorTest {
 
     assertTrue(overlayViews().isEmpty())
     assertEquals(listOf(GLOBAL_ACTION_HOME), shadowOf(controller.get()).globalActionsPerformed)
+  }
+
+  @Test fun `remaining time appears only on verified X Home`() {
+    ZenGuardPreferences(context).showRemainingTime = true
+    showRoot(node(X, "scaffold_home_tabbed"))
+    deliver(X)
+    assertEquals("1:00 left", overlayViews().filterIsInstance<TextView>().single().text.toString())
+    advanceSeconds(2)
+    assertEquals("0:58 left", overlayViews().filterIsInstance<TextView>().single().text.toString())
+
+    showRoot(node(X, "loading"))
+    deliver(X)
+    assertTrue(overlayViews().isEmpty())
   }
 
   @Test fun `missing and unknown X roots pause Home and do not charge their gaps`() {

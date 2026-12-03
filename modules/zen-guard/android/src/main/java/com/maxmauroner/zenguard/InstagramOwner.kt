@@ -26,6 +26,7 @@ internal class InstagramOwner(
   private lateinit var intervention: InstagramIntervention
   private var navigationSuppressedUntilMs = 0L
   private lateinit var dailyTally: DailyTally
+  private var observedReelsPager = false
 
   fun createTally() {
     dailyTally = DailyTally(service)
@@ -76,6 +77,7 @@ internal class InstagramOwner(
       continueReels = {
         policy.continueReels(SystemClock.elapsedRealtime(), preferences.instagramSettings()).also { continued ->
           if (continued) {
+            observedReelsPager = true
             dailyTally.recordContinue(System.currentTimeMillis())
             scheduleReelsDeadline()
           }
@@ -102,6 +104,7 @@ internal class InstagramOwner(
   }
 
   fun screenOff(nowElapsedMs: Long) {
+    observedReelsPager = false
     reelsDeadline.cancel()
     policy.onAppBackground(nowElapsedMs, preferences.instagramSettings())
   }
@@ -135,6 +138,7 @@ internal class InstagramOwner(
   }
 
   fun observe(event: AccessibilityEvent?, observedRoot: AccessibilityNodeInfo? = service.rootInActiveWindow) {
+    observedReelsPager = false
     val root = observedRoot ?: return
     // While our accessibility overlay is attached, Android can still deliver queued Instagram
     // events even though service.rootInActiveWindow points at the overlay (or another transient window).
@@ -215,6 +219,7 @@ internal class InstagramOwner(
       reelPagerScrolled = event != null && isReelPagerScroll(event, nodes, reelPagerVisible),
     )
     val action = policy.next(guardInput, preferences.instagramSettings())
+    observedReelsPager = guardInput.isForeground && detection.surface == InstagramSurface.REELS_VIEWER && reelPagerVisible
     runCatching {
       if (Diagnostics.isRecording(service)) Diagnostics.record(service, "instagram_action", org.json.JSONObject()
         .put("action", if (action is InstagramGuardAction.ShowBlocker) "show_blocker" else "none")
@@ -263,6 +268,16 @@ internal class InstagramOwner(
       InstagramGuardAction.None -> intervention.end()
     }
     publishHomeStatus()
+  }
+
+  val isBlocking: Boolean get() = intervention.isShowing
+
+  fun remainingTimeMs(nowElapsedMs: Long): Long? {
+    if (preferences.instagramObservationMode || isBlocking) return null
+    if (observedReelsPager) return policy.reelsWindowRemainingMs(nowElapsedMs)
+    val runtime = policy.homeRuntimeState(nowElapsedMs)
+    if (runtime.usageState != HomeFeedUsageState.ACTIVE) return null
+    return (preferences.instagramHomeMinutes * 60_000L - runtime.usedMs).coerceAtLeast(0L)
   }
 
   private fun blockerStats(): InstagramBlockerStats {
@@ -315,6 +330,7 @@ internal class InstagramOwner(
   }
 
   private fun clearEnforcement(preserveHomeSession: Boolean = false) {
+    observedReelsPager = false
     reelsDeadline.cancel()
     if (preserveHomeSession) {
       policy.onAppBackground(SystemClock.elapsedRealtime(), preferences.instagramSettings())

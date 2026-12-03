@@ -29,6 +29,10 @@ internal class ZenGuardPreferences(context: Context) {
     get() = EndScreen.fromStored(preferences.getString(KEY_END_SCREEN, null))
     set(value) = preferences.edit().putString(KEY_END_SCREEN, value.name.lowercase()).apply()
 
+  var showRemainingTime: Boolean
+    get() = preferences.getBoolean(KEY_SHOW_REMAINING_TIME, false)
+    set(value) = preferences.edit().putBoolean(KEY_SHOW_REMAINING_TIME, value).apply()
+
   var protectionEnabled: Boolean
     get() = preferences.getBoolean(KEY_PROTECTION_ENABLED, false)
     set(value) = preferences.edit().putBoolean(KEY_PROTECTION_ENABLED, value).apply()
@@ -148,6 +152,7 @@ internal class ZenGuardPreferences(context: Context) {
 
     const val FILE_NAME = "zen_guard_preferences"
     private const val KEY_END_SCREEN = "end_screen"
+    private const val KEY_SHOW_REMAINING_TIME = "show_remaining_time"
     private const val KEY_CONSENT_VERSION = "consent_version"
     private const val KEY_PROTECTION_ENABLED = "protection_enabled"
     private const val KEY_OBSERVATION_MODE = "observation_mode"

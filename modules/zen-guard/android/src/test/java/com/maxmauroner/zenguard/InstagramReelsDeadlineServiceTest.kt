@@ -6,8 +6,10 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.TextView
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,6 +26,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowWindowManagerImpl
 
 /** An untouched Reel emits no events; the service must still end the Continue window on time. */
 @RunWith(RobolectricTestRunner::class)
@@ -75,6 +79,19 @@ class InstagramReelsDeadlineServiceTest {
     advance(Duration.ofSeconds(5))
     assertFalse(hasPendingDeadline())
     assertEquals(1L, expiryCount())
+  }
+
+  @Test fun `remaining time follows a granted Reels window and hides when the viewer is unverified`() {
+    ZenGuardPreferences(context).showRemainingTime = true
+    grantOneMinuteWindow()
+    windowEvent("com.instagram.android")
+    val windows = Shadow.extract<ShadowWindowManagerImpl>(controller.get().getSystemService(WindowManager::class.java))
+    assertEquals("1:00 left", windows.views.filterIsInstance<TextView>().single().text.toString())
+    advance(Duration.ofSeconds(2))
+    assertEquals("0:58 left", windows.views.filterIsInstance<TextView>().single().text.toString())
+    showRoot("com.instagram.android", "com.instagram.android:id/loading")
+    windowEvent("com.instagram.android")
+    assertTrue(windows.views.filterIsInstance<TextView>().isEmpty())
   }
 
   @Test fun `an early Reels deadline still pauses at the actual Continue expiry`() {

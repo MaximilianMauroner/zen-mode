@@ -259,6 +259,15 @@ internal class XOwner(
     if (showUnavailableOnFailure && ::overlay.isInitialized) overlay.showUnavailable()
   }
 
+  val isBlocking: Boolean get() = overlay.isShowing
+
+  fun remainingTimeMs(nowElapsedMs: Long): Long? {
+    if (preferences.xObservationMode || !readSettings().homeEnabled || isBlocking) return null
+    val runtime = policy.homeRuntimeState(nowElapsedMs)
+    if (runtime.usageState != HomeFeedUsageState.ACTIVE) return null
+    return (preferences.xHomeMinutes * 60_000L - runtime.usedMs).coerceAtLeast(0L)
+  }
+
   private fun readSettings() = XSettings(
     homeEnabled = preferences.xHomeEnabled && preferences.hasXSignal(ZenGuardPreferences.X_HOME_SIGNAL),
     videosEnabled = preferences.xVideosEnabled && preferences.hasXSignal(ZenGuardPreferences.X_VIDEO_SIGNAL),

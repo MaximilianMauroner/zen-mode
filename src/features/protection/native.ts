@@ -14,6 +14,7 @@ export const clearDiagnostics = () => ZenGuardModule.clearDiagnostics();
 export const getDiagnostics = () => ZenGuardModule.getDiagnostics();
 export const shareDiagnostics = (reportText = '') => ZenGuardModule.shareDiagnostics(reportText);
 export const setEndScreen = (value: EndScreen) => ZenGuardModule.setEndScreen(value);
+export const setShowRemainingTime = (enabled: boolean) => ZenGuardModule.setShowRemainingTime(enabled);
 export const getZenGuardStatus = () => ZenGuardModule.getStatus();
 export const acknowledgeServiceDisabled = (disabledThrough: number) => ZenGuardModule.acknowledgeServiceDisabled(disabledThrough);
 export const getEnforcementStats = () => ZenGuardModule.getEnforcementStats();

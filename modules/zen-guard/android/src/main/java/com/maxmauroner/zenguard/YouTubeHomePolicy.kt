@@ -43,9 +43,8 @@ internal class YouTubeHomePolicy {
       reset()
       return null
     }
-    incompleteSince?.let { since ->
-      if (nowElapsedMs - since > INCOMPLETE_READ_GRACE_MS || currentResults != results) reset()
-    }
+    // Only consecutive incomplete reads are bounded in time; a complete read must show the same results.
+    if (incompleteSince != null && currentResults != results) reset()
     incompleteSince = null
     if (surface == YouTubeSurface.HOME) {
       if (results != null && (results?.windowId != currentResults?.windowId ||

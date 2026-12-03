@@ -26,6 +26,8 @@ internal class YouTubeOwner(
   private val homePolicy = YouTubeHomePolicy()
   private var homeActionVisit: YouTubeHomeVisit? = null
   private val homeRevealTargets = mutableSetOf<AccessibilityNodeInfo>()
+  private var homeScrolledAt: Long? = null
+  private var homeRevealedAt: Long? = null
   private val homeDeadline = DeadlineTask(Handler(Looper.getMainLooper()), decide = ::onHomeDeadline)
   private val policy = EnforcementStateMachine()
   private val pager = YouTubeShortsPager()
@@ -244,9 +246,10 @@ internal class YouTubeOwner(
     val visit = currentHomeVisit(screen, resultsScroll)
     if (visit == null) {
       cancelHomeVisit()
-    } else if (homeActionVisit !== visit) {
-      scheduleHomeVisit(visit)
+      return
     }
+    if (homeActionVisit !== visit) scheduleHomeVisit(visit)
+    if (isScroll) homeScrolledAt = SystemClock.elapsedRealtime()
   }
 
   private fun currentHomeVisit(screen: YouTubeScreen, resultsScroll: Boolean = false): YouTubeHomeVisit? = homePolicy.observe(
@@ -257,6 +260,8 @@ internal class YouTubeOwner(
   private fun scheduleHomeVisit(visit: YouTubeHomeVisit) {
     homeActionVisit = visit
     homeRevealTargets.clear()
+    homeScrolledAt = null
+    homeRevealedAt = null
     homeDeadline.scheduleAt(visit.deadlineElapsedMs)
   }
 
@@ -286,13 +291,22 @@ internal class YouTubeOwner(
       runCatching { Diagnostics.record(service, "youtube_action", JSONObject().put("action", "leave_home").put("clicked", clicked), true) }
       return DeadlineDecision.Complete
     }
+    // Reveal only while the list rests. A scroll that starts after the reveal settles is the user's, so a new round may begin.
+    val nowMs = SystemClock.elapsedRealtime()
+    val scrolledAt = homeScrolledAt
+    if (scrolledAt != null && nowMs - scrolledAt < HOME_SCROLL_REST_MS) {
+      if (homeRevealedAt.let { it == null || scrolledAt - it >= HOME_SCROLL_REST_MS }) homeRevealTargets.clear()
+      return DeadlineDecision.RetryAfter(HOME_SCROLL_REST_MS - (nowMs - scrolledAt))
+    }
     val target = screen.revealNavigation ?: return DeadlineDecision.Complete
     if (!homePolicy.canRevealNavigation || homeRevealTargets.size >= 2 || !homeRevealTargets.add(target)) {
       return DeadlineDecision.Complete
     }
     val revealed = target.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
     runCatching { Diagnostics.record(service, "youtube_action", JSONObject().put("action", "reveal_home_navigation").put("scrolled", revealed), true) }
-    return if (revealed) DeadlineDecision.RetryAfter(1_000L) else DeadlineDecision.Complete
+    if (!revealed) return DeadlineDecision.Complete
+    homeRevealedAt = nowMs
+    return DeadlineDecision.RetryAfter(1_000L)
   }
 
   fun cancelHomeVisit() {
@@ -300,6 +314,8 @@ internal class YouTubeOwner(
     homePolicy.reset()
     homeActionVisit = null
     homeRevealTargets.clear()
+    homeScrolledAt = null
+    homeRevealedAt = null
   }
 
   private fun recordYouTubeShortsStats(pageIndex: Int?, outcome: EnforcementStatsOutcome): Boolean {
@@ -309,5 +325,6 @@ internal class YouTubeOwner(
 
   private companion object {
     const val YOUTUBE_PACKAGE = "com.google.android.youtube"
+    const val HOME_SCROLL_REST_MS = 500L
   }
 }

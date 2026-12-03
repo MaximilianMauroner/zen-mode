@@ -139,6 +139,57 @@ class YouTubeHomeServiceTest {
     assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
   }
 
+  @Test fun `one incomplete read before a quiet pause keeps the same results visit`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    scrollEvent(tree)
+    withUnavailableChild(tree.root) { contentEvent() }
+    advance(425)
+    contentEvent()
+    advance(7_575)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
+  }
+
+  @Test fun `continued scrolling past the deadline waits for the list to rest before revealing`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    repeat(26) {
+      scrollEvent(tree)
+      advance(400)
+    }
+    assertTrue(shadowOf(tree.browse).performedActions.isEmpty())
+    advance(100)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
+    assertNoClick(tree)
+  }
+
+  @Test fun `a reveal undone by more scrolling is repeated once the list rests`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(2_000)
+    hideNavigation(tree)
+    scrollEvent(tree)
+    advance(8_000)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
+    advance(600)
+    scrollEvent(tree)
+    advance(400)
+    scrollEvent(tree)
+    advance(499)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
+    advance(1)
+    assertEquals(listOf(ACTION_SCROLL_BACKWARD, ACTION_SCROLL_BACKWARD), shadowOf(tree.browse).performedActions)
+    tree.bar.isVisibleToUser = true
+    tree.bottom.isVisibleToUser = true
+    contentEvent()
+    advance(1_000)
+    assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
+  }
+
   @Test fun `an incomplete tree that does not recover promptly loses Home attribution`() {
     val tree = homeTree(compact = true)
     enter(tree)
@@ -147,6 +198,7 @@ class YouTubeHomeServiceTest {
     withUnavailableChild(tree.root) {
       contentEvent()
       advance(301)
+      contentEvent()
     }
     scrollEvent(tree)
     advance(10_000)

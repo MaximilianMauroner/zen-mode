@@ -15,6 +15,7 @@ internal class EnforcementStateMachine(private val cooldownMs: Long = 900) {
     pageIndex: Int?,
     nowMs: Long,
     pagerTransitionIndex: Int? = null,
+    canAct: Boolean = true,
   ): EnforcementAction {
     if (!isShorts) {
       reset()
@@ -22,9 +23,9 @@ internal class EnforcementStateMachine(private val cooldownMs: Long = 900) {
     }
     val wasObserved = viewerObserved
     viewerObserved = true
-    if (exitPending) return leaveShorts(nowMs, pendingPageIndex)
+    if (exitPending) return leaveShorts(nowMs, pendingPageIndex, canAct)
     if (pagerTransitionIndex != null && wasObserved && firstPage == null) {
-      return leaveShorts(nowMs, pagerTransitionIndex)
+      return leaveShorts(nowMs, pagerTransitionIndex, canAct)
     }
     if (pageIndex == null || pageIndex < 0) return EnforcementAction.NONE
     val first = firstPage
@@ -33,13 +34,14 @@ internal class EnforcementStateMachine(private val cooldownMs: Long = 900) {
       return EnforcementAction.NONE
     }
     if (pageIndex == first) return EnforcementAction.NONE
-    return leaveShorts(nowMs, pageIndex)
+    return leaveShorts(nowMs, pageIndex, canAct)
   }
 
-  private fun leaveShorts(nowMs: Long, pageIndex: Int?): EnforcementAction {
-    if (lastActionAt?.let { nowMs - it < cooldownMs } == true) return EnforcementAction.NONE
+  private fun leaveShorts(nowMs: Long, pageIndex: Int?, canAct: Boolean): EnforcementAction {
+    if (canAct && lastActionAt?.let { nowMs - it < cooldownMs } == true) return EnforcementAction.NONE
     exitPending = true
     if (pageIndex != null) pendingPageIndex = pageIndex
+    if (!canAct) return EnforcementAction.NONE
     lastActionAt = nowMs
     return EnforcementAction.LEAVE_SHORTS
   }

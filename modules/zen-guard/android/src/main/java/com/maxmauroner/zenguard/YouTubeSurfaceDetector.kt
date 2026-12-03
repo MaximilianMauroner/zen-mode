@@ -5,10 +5,15 @@ import android.view.accessibility.AccessibilityNodeInfo
 internal data class YouTubeScreen(
   val surface: YouTubeSurface,
   val subscriptions: AccessibilityNodeInfo? = null,
+  val results: AccessibilityNodeInfo? = null,
+  val revealNavigation: AccessibilityNodeInfo? = null,
+  val browse: AccessibilityNodeInfo? = null,
+  val incompleteWindowId: Int? = null,
 )
 
 internal object YouTubeSurfaceDetector {
   private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
+  private val topTabsBarIds = setOf("$YOUTUBE_PACKAGE:id/tabs_bar", "$YOUTUBE_PACKAGE:id/home_tabs_bar")
   private val preservedIds = listOf(
     "watch_player", "player_control", "search_edit", "search_query", "search_results",
     "search_suggestions", "channel_header", "channel_page", "channel_profile",
@@ -41,60 +46,90 @@ internal object YouTubeSurfaceDetector {
       signals.none { it.viewId.removePrefix(prefix) in adIds }
   }
 
+  /** Home can reopen on its remembered top tab: bottom Home is selected and one top tab in the browse page is selected. */
+  fun showsHomeSection(root: AccessibilityNodeInfo): Boolean {
+    if (root.packageName?.toString() != YOUTUBE_PACKAGE || !root.isVisibleToUser) return false
+    val nodes = visibleNodes(root) ?: return false
+    if (ShortsDetector.detect(nodes.map(::signal)).isShortsViewer) return false
+    val browse = nodes.singleOrNull {
+      it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/browse_fragment_layout_coordinator_layout"
+    } ?: return false
+    val topBar = nodes.singleOrNull { it.viewIdResourceName in topTabsBarIds } ?: return false
+    if (topBar !in (visibleNodes(browse) ?: return false)) return false
+    val tabs = topTabs(visibleNodes(topBar) ?: return false)
+    if (tabs.count { tab -> visibleNodes(tab)?.any { it.isSelected } == true } != 1) return false
+    val pivotBar = nodes.singleOrNull { it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/pivot_bar" } ?: return false
+    return selectedNavigationLabels(visibleNodes(pivotBar) ?: return false) == setOf("home")
+  }
+
   fun inspect(root: AccessibilityNodeInfo): YouTubeScreen {
     if (root.packageName?.toString() != YOUTUBE_PACKAGE || !root.isVisibleToUser) {
       return YouTubeScreen(YouTubeSurface.UNKNOWN)
     }
-    val nodes = visibleNodes(root) ?: return YouTubeScreen(YouTubeSurface.UNKNOWN)
+    var unavailableChild = false
+    val nodes = visibleNodes(root) { unavailableChild = true } ?: return YouTubeScreen(
+      YouTubeSurface.UNKNOWN, incompleteWindowId = root.windowId.takeIf { unavailableChild },
+    )
     val surface = detect(nodes.map(::signal))
     if (surface != YouTubeSurface.UNKNOWN) return YouTubeScreen(surface)
     if (nodes.any { it.className?.toString() == "android.widget.EditText" }) {
       return YouTubeScreen(YouTubeSurface.OTHER)
     }
-    val topBar = nodes.singleOrNull { it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/tabs_bar" }
-      ?: return YouTubeScreen(YouTubeSurface.UNKNOWN)
-    return inspectTopTabs(nodes, topBar)
+    return inspectBrowse(nodes)
   }
 
-  private fun inspectTopTabs(nodes: List<AccessibilityNodeInfo>, topBar: AccessibilityNodeInfo): YouTubeScreen {
+  private fun inspectBrowse(nodes: List<AccessibilityNodeInfo>): YouTubeScreen {
     val unknown = YouTubeScreen(YouTubeSurface.UNKNOWN)
     val browse = nodes.singleOrNull {
       it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/browse_fragment_layout_coordinator_layout"
     } ?: return unknown
     val browseNodes = visibleNodes(browse) ?: return unknown
-    val appBar = browseNodes.singleOrNull { it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/appbar_layout" }
-      ?: return unknown
-    if (topBar !in (visibleNodes(appBar) ?: return unknown)) return unknown
-    val contents = browseNodes.singleOrNull {
-      it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/pane_fragment_contents"
+    val results = browseNodes.singleOrNull {
+      it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/results" &&
+        it.className?.toString() == "android.support.v7.widget.RecyclerView"
     } ?: return unknown
-    val contentNodes = visibleNodes(contents) ?: return unknown
-    if (contentNodes.none {
-        it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/results" &&
-          it.className?.toString() == "android.support.v7.widget.RecyclerView"
-      }) return unknown
+    val topBars = nodes.filter { it.viewIdResourceName in topTabsBarIds }
+    val pivotBars = nodes.filter { it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/pivot_bar" }
+    if (topBars.size > 1 || pivotBars.size > 1) return unknown
+    val topBar = topBars.singleOrNull()
+    val pivotBar = pivotBars.singleOrNull()
+    val subscriptions = if (topBar != null) {
+      if (topBar !in browseNodes) return unknown
+      val topTabNodes = visibleNodes(topBar) ?: return unknown
+      if (results in topTabNodes) return unknown
+      selectedHomeSubscriptions(topTabNodes) ?: return unknown
+    } else null
+    val bottomHomeSelected = if (pivotBar != null) {
+      val selectedLabels = selectedNavigationLabels(visibleNodes(pivotBar) ?: return unknown)
+      if (selectedLabels.isNotEmpty() && selectedLabels != setOf("home")) return unknown
+      selectedLabels == setOf("home")
+    } else false
+    if (subscriptions != null && bottomHomeSelected) return YouTubeScreen(YouTubeSurface.HOME, subscriptions, results)
+    if (!results.isScrollable) return unknown
+    return YouTubeScreen(
+      YouTubeSurface.UNKNOWN, results = results, browse = browse,
+      revealNavigation = if (subscriptions == null) browse else results,
+    )
+  }
 
-    val bar = nodes.singleOrNull { it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/pivot_bar" } ?: return unknown
-    val navigation = visibleNodes(bar) ?: return unknown
-    val selectedLabels = navigation.filter { it.isSelected }
-      .flatMap { labels(signal(it)) }
-      .filter(navigationLabels::contains)
-      .toSet()
-    if (selectedLabels != setOf("home")) return unknown
+  private fun selectedNavigationLabels(navigation: List<AccessibilityNodeInfo>): Set<String> =
+    navigation.filter { it.isSelected }.flatMap { labels(signal(it)) }.filter(navigationLabels::contains).toSet()
 
-    val tabs = visibleNodes(topBar)?.filter {
-      it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/tabs_bar_text_tab_view" &&
-        it.className?.toString() == "android.widget.Button"
-    } ?: return unknown
-    val home = tabs.singleOrNull { controlLabels(it) == setOf("home") } ?: return unknown
+  private fun topTabs(topTabNodes: List<AccessibilityNodeInfo>): List<AccessibilityNodeInfo> = topTabNodes.filter {
+    it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/tabs_bar_text_tab_view" &&
+      it.className?.toString() == "android.widget.Button"
+  }
+
+  private fun selectedHomeSubscriptions(topTabNodes: List<AccessibilityNodeInfo>): AccessibilityNodeInfo? {
+    val tabs = topTabs(topTabNodes)
+    val home = tabs.singleOrNull { controlLabels(it) == setOf("home") } ?: return null
     val subscriptions = tabs.singleOrNull {
       val labels = controlLabels(it)
       labels == setOf("subs") || labels == setOf("subscriptions")
-    } ?: return unknown
-    if (!subscriptions.isEnabled || !subscriptions.isClickable) return unknown
+    } ?: return null
+    if (!subscriptions.isEnabled || !subscriptions.isClickable) return null
     val selected = tabs.filter { tab -> visibleNodes(tab)?.any { it.isSelected } == true }
-    if (selected.singleOrNull() != home) return unknown
-    return YouTubeScreen(YouTubeSurface.HOME, subscriptions)
+    return subscriptions.takeIf { selected.singleOrNull() == home }
   }
 
   private fun controlLabels(control: AccessibilityNodeInfo): Set<String> =
@@ -110,7 +145,7 @@ internal object YouTubeSurfaceDetector {
     selected = node.isSelected,
   )
 
-  private fun visibleNodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo>? {
+  private fun visibleNodes(root: AccessibilityNodeInfo, onUnavailableChild: () -> Unit = {}): List<AccessibilityNodeInfo>? {
     val nodes = mutableListOf<AccessibilityNodeInfo>()
     val pending = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
     pending.add(root to 0)
@@ -120,7 +155,10 @@ internal object YouTubeSurfaceDetector {
       if (nodes.size >= 500 || depth > 36 || node.packageName?.toString() != YOUTUBE_PACKAGE) return null
       nodes.add(node)
       for (index in 0 until node.childCount) {
-        val child = node.getChild(index) ?: return null
+        val child = node.getChild(index) ?: run {
+          onUnavailableChild()
+          return null
+        }
         pending.add(child to depth + 1)
       }
     }

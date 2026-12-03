@@ -17,7 +17,11 @@ Before adding a positive `HOME` result or calling `recordYouTubeHomeObserved()`:
    corroborated by selected-tab state. Add explicit negative, sparse, and conflicting fixtures; all
    ambiguity must remain `UNKNOWN`.
 4. Verify a safe Home-only action on the same build. Prefer a proven in-app destination such as
-   Subscriptions. Do not use global Back/Home: ordinary video playback can enter Picture-in-Picture.
+   Subscriptions. For the Internal test, keep the ten-second visit deadline and allow three seconds
+   to recover hidden navigation. If the same Home feed is still confirmed and the switch fails,
+   use the existing enforced app exit. Never use this exit on an unknown tree or an opened video.
+   Verify this action on a physical device before claiming that it stops continuous scrolling.
+   Ordinary video playback can enter Picture-in-Picture after an app exit.
 5. Wire recognition to `recordYouTubeHomeObserved()` and the action through `YouTubeHomePolicy`.
    Confirm no action occurs while disabled, unobserved, paused, outside Home, or on an unknown tree.
 6. Run cold-launch and Home-tab-entry recordings, then manually verify Search/results, Subscriptions,

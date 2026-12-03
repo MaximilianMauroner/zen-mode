@@ -49,6 +49,16 @@ class EnforcementStateMachineTest {
     assertEquals(EnforcementAction.LEAVE_SHORTS, state.next(true, 0, 100, pagerTransitionIndex = 0))
   }
 
+  @Test fun anExitThatCannotActYetStaysPendingWithoutStartingTheCooldown() {
+    val state = EnforcementStateMachine(cooldownMs = 900)
+    assertEquals(EnforcementAction.NONE, state.next(true, 1, 0))
+    assertEquals(EnforcementAction.NONE, state.next(true, 2, 1_000, canAct = false))
+    assertEquals(EnforcementAction.NONE, state.next(true, 2, 2_000, canAct = false))
+    assertEquals(EnforcementAction.LEAVE_SHORTS, state.next(true, 2, 2_500))
+    assertEquals(2, state.pendingExitPageIndex())
+    assertEquals(EnforcementAction.NONE, state.next(true, 2, 2_600))
+  }
+
   @Test fun aFailedFallbackExitRemainsPendingWithoutAnotherSwipe() {
     val state = EnforcementStateMachine(cooldownMs = 100)
     assertEquals(EnforcementAction.NONE, state.next(true, null, 0))

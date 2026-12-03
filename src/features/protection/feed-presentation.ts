@@ -29,7 +29,7 @@ export function getFeedPresentation(status: ZenGuardStatus | null, feed: Feed, l
     if (!status.protectionEnabled) return { statusLabel: 'Not running', detail: `Saved: ${saved}. Protection is paused.`, tone: 'neutral' as const };
     if (status.observationMode) return { statusLabel: 'Set up', detail: `Saved: ${saved}. Open Home, then return here to start protection. Setup only checks the screen.`, tone: 'neutral' as const };
     if (getYouTubeFeedReadiness(status, 'home') === 'awaiting') return { statusLabel: 'Check', detail: `Saved: ${saved}. Open Home once. If it stays undetected, this layout is unsupported.`, tone: 'neutral' as const };
-    return { statusLabel: 'Limited', detail: 'Zen Mode opens Subscriptions after 10 seconds on a recognized Home feed. Unknown layouts stay available.', tone: 'accent' as const };
+    return { statusLabel: 'Limited', detail: 'Zen Mode tries to open Subscriptions after 10 seconds on a recognized Home feed. If the switch fails, Zen Mode leaves YouTube. Unknown layouts stay available.', tone: 'accent' as const };
   }
   const saved = feed === 'shorts' ? 'One Short per visit' : feed === 'reels' ? `${status.instagramWaitSeconds}s pause, ${status.instagramReelsMinutes}m viewing window` : feed === 'home' ? `${status.instagramHomeMinutes}m of home-feed viewing` : 'Block Explore';
   const reason = !status.serviceEnabled ? 'Android access is needed.' : !status.protectionEnabled ? 'Protection is paused.' : feed === 'shorts' ? !isShortsReady(status) ? 'Finish feed setup.' : null : status.instagramObservationMode || (status.instagramSignalMask & 3) !== 3 ? 'Finish feed setup.' : null;

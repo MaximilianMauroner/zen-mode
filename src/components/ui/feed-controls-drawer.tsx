@@ -122,7 +122,7 @@ export function FeedControlsDrawer({ feed, onClose }: Props) {
             </> : <>
               <Section title="Home feed" status={getFeedPresentation(status, 'youtubeHome').statusLabel} first>
                 <RuleChoice label="YouTube Home rule" limitedLabel="10 seconds" allowedLabel="Allow Home" enabled={status?.youtubeHomeEnabled === true} disabled={disabled} onChange={(value) => change({ youtubeHomeEnabled: value })} />
-                <Text className="text-support text-muted">Zen Mode opens Subscriptions after 10 seconds on a recognized Home feed. Search, opened videos, and unknown layouts stay available.</Text>
+                <Text className="text-support text-muted">Zen Mode tries to open Subscriptions after 10 seconds on a recognized Home feed. If the switch fails, Zen Mode leaves YouTube. Search, opened videos, and unknown layouts stay available.</Text>
               </Section>
               <ScrollingSection isX={false} status={status} statusLabel={result.statusLabel} disabled={disabled} change={change} />
             </>}

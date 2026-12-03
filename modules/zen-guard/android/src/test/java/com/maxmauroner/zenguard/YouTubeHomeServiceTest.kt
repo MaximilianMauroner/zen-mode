@@ -190,6 +190,39 @@ class YouTubeHomeServiceTest {
     assertNoClick(tree)
   }
 
+  @Test fun `a results scroll reported after the Home deadline retains the original recovery limit`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(9_900)
+    hideNavigation(tree)
+    contentEvent()
+    advance(200)
+    repeat(7) {
+      scrollEvent(tree)
+      advance(400)
+    }
+    assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
+    advance(100)
+    assertEquals(listOf(GLOBAL_ACTION_HOME), shadowOf(controller.get()).globalActionsPerformed)
+  }
+
+  @Test fun `late results continuity after the recovery window enforces the expired visit once`() {
+    val tree = homeTree(compact = true)
+    enter(tree)
+    advance(9_900)
+    hideNavigation(tree)
+    contentEvent()
+    advance(4_100)
+    assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
+    assertTrue(shadowOf(tree.browse).performedActions.isEmpty())
+    scrollEvent(tree)
+    advance(1)
+    assertEquals(listOf(GLOBAL_ACTION_HOME), shadowOf(controller.get()).globalActionsPerformed)
+    scrollEvent(tree)
+    advance(1_000)
+    assertEquals(listOf(GLOBAL_ACTION_HOME), shadowOf(controller.get()).globalActionsPerformed)
+  }
+
   @Test fun `an unsuccessful reveal cannot leave the confirmed feed scrollable indefinitely`() {
     val tree = homeTree(compact = true)
     shadowOf(tree.browse).setOnPerformActionListener { _, _ -> false }

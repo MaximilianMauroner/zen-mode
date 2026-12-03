@@ -29,6 +29,7 @@ internal class YouTubeOwner(
   private var homeScrolledAt: Long? = null
   private var homeRevealedAt: Long? = null
   private var homeSubscriptionsAttempted = false
+  private var homeExitAttempted = false
   private val homeDeadline = DeadlineTask(Handler(Looper.getMainLooper()), decide = ::onHomeDeadline)
   private val policy = EnforcementStateMachine()
   private val pager = YouTubeShortsPager()
@@ -253,6 +254,11 @@ internal class YouTubeOwner(
     }
     if (homeActionVisit !== visit) scheduleHomeVisit(visit)
     if (isScroll) homeScrolledAt = SystemClock.elapsedRealtime()
+    if (!homeDeadline.isPending && !homeExitAttempted &&
+      (screen.surface == YouTubeSurface.HOME || homePolicy.hasScrolledHomeContinuity)
+    ) {
+      homeDeadline.scheduleAt(visit.deadlineElapsedMs)
+    }
   }
 
   private fun currentHomeVisit(screen: YouTubeScreen, resultsScroll: Boolean = false): YouTubeHomeVisit? = homePolicy.observe(
@@ -266,6 +272,7 @@ internal class YouTubeOwner(
     homeScrolledAt = null
     homeRevealedAt = null
     homeSubscriptionsAttempted = false
+    homeExitAttempted = false
     homeDeadline.scheduleAt(visit.deadlineElapsedMs)
   }
 
@@ -290,12 +297,14 @@ internal class YouTubeOwner(
       return DeadlineDecision.Complete
     }
     if (screen.incompleteWindowId != null) return DeadlineDecision.RetryAfter(100L)
-    if (screen.surface != YouTubeSurface.HOME && !homePolicy.hasScrolledHomeContinuity) {
-      return DeadlineDecision.Complete
-    }
     val nowMs = SystemClock.elapsedRealtime()
     val remainingMs = visit.deadlineElapsedMs + HOME_NAVIGATION_RECOVERY_MS - nowMs
+    if (screen.surface != YouTubeSurface.HOME && !homePolicy.hasScrolledHomeContinuity) {
+      return if (remainingMs > 0) DeadlineDecision.RetryAfter(minOf(remainingMs, HOME_SCROLL_REST_MS))
+      else DeadlineDecision.Complete
+    }
     if (remainingMs <= 0) {
+      homeExitAttempted = true
       service.exitEnforcedApp(YOUTUBE_PACKAGE)
       runCatching { Diagnostics.record(service, "youtube_action", JSONObject().put("action", "exit_home_app"), true) }
       return DeadlineDecision.Complete
@@ -310,7 +319,8 @@ internal class YouTubeOwner(
     }
     val scrolledAt = homeScrolledAt
     if (scrolledAt != null && nowMs - scrolledAt < HOME_SCROLL_REST_MS) {
-      if (homeRevealedAt.let { it == null || scrolledAt - it >= HOME_SCROLL_REST_MS }) homeRevealTargets.clear()
+      val revealedAt = homeRevealedAt
+      if (revealedAt == null || scrolledAt - revealedAt >= HOME_SCROLL_REST_MS) homeRevealTargets.clear()
       return DeadlineDecision.RetryAfter(minOf(remainingMs, HOME_SCROLL_REST_MS - (nowMs - scrolledAt)))
     }
     val target = screen.revealNavigation
@@ -331,6 +341,7 @@ internal class YouTubeOwner(
     homeScrolledAt = null
     homeRevealedAt = null
     homeSubscriptionsAttempted = false
+    homeExitAttempted = false
   }
 
   private fun recordYouTubeShortsStats(pageIndex: Int?, outcome: EnforcementStatsOutcome): Boolean {

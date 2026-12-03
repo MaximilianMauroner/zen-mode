@@ -9,6 +9,7 @@ export type SupportedBrowserAvailability = Record<'chrome' | 'samsungInternet' |
 export type ZenGuardStatus = {
   available: boolean;
   endScreen: EndScreen;
+  showRemainingTime: boolean;
   serviceEnabled: boolean;
   serviceDisabledAt: number | null;
   serviceDisabledThrough: number | null;
@@ -110,6 +111,7 @@ declare class ZenGuardModule extends NativeModule<{}> {
   getStatus(): Promise<ZenGuardStatus>;
   acknowledgeServiceDisabled(disabledThrough: number): Promise<void>;
   setEndScreen(value: EndScreen): Promise<void>;
+  setShowRemainingTime(enabled: boolean): Promise<void>;
   startDiagnostics(durationSeconds: number): Promise<void>;
   stopDiagnostics(): Promise<void>;
   clearDiagnostics(): Promise<void>;

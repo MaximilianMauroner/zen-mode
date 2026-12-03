@@ -135,6 +135,25 @@ internal class WholeAppOwner(
 
   fun isClosingPackage(packageName: String?): Boolean = packageName != null && closingPackage == packageName
 
+  fun remainingTimeMs(packageName: String, nowElapsedMs: Long): Long? {
+    val visitRemaining = intentSessions.remainingMs(packageName, nowElapsedMs).takeIf { it > 0L }
+    val pending = usageTracker.pendingUsageMs(packageName, nowElapsedMs) ?: return visitRemaining
+    val nowWallMs = appRuleWallClock()
+    val dailyRemaining = appLimits.leftTodayMs(packageName, nowWallMs)
+    val rollingRemaining = rollingLimits.rules()[packageName]?.let { rule ->
+      rule.allowanceMinutes * 60_000L - rollingLimits.usedMs(packageName, nowWallMs)
+    }
+    val earnedRemaining = earnedTime.rules()[packageName]?.takeIf {
+      service.packageManager.getLaunchIntentForPackage(it.habitPackage) != null
+    }?.let { earnedTime.balanceMs(packageName) }
+    return listOfNotNull(
+      visitRemaining,
+      dailyRemaining?.minus(pending),
+      rollingRemaining?.minus(pending),
+      earnedRemaining?.minus(pending),
+    ).minOrNull()?.coerceAtLeast(0L)
+  }
+
   private fun bankUsage(attribution: AppUsageTracker.Attribution) {
     if (!::appLimits.isInitialized || !::rollingLimits.isInitialized) return
     if (::appRuleSafety.isInitialized && appRuleSafety.isExempt(attribution.packageName)) return

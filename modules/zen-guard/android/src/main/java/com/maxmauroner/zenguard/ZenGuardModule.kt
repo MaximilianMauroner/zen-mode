@@ -31,6 +31,7 @@ class ZenGuardModule : Module() {
       val xUsedMs = if (xUsageState == HomeFeedUsageState.UNKNOWN) 0L else xHome.usedMs
       mapOf(
         "endScreen" to preferences.endScreen.name.lowercase(),
+        "showRemainingTime" to preferences.showRemainingTime,
         "available" to true,
         "serviceEnabled" to access.enabled,
         "serviceDisabledAt" to access.offPeriod?.since?.toDouble(),
@@ -88,6 +89,10 @@ class ZenGuardModule : Module() {
       val choice = EndScreen.entries.firstOrNull { it.name.lowercase() == value }
         ?: throw IllegalArgumentException("Invalid end screen")
       ZenGuardPreferences(requireNotNull(appContext.reactContext)).endScreen = choice
+    }
+
+    AsyncFunction("setShowRemainingTime") { enabled: Boolean ->
+      ZenGuardPreferences(requireNotNull(appContext.reactContext)).showRemainingTime = enabled
     }
 
     AsyncFunction("acknowledgeServiceDisabled") { disabledThrough: Double ->

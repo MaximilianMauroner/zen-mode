@@ -30,6 +30,8 @@ internal class BrowserIntervention(
   private val handler = Handler(Looper.getMainLooper())
   private var active: Session? = null
 
+  fun isBlocking(packageName: String): Boolean = active?.browserPackage == packageName
+
   fun observe(browserPackage: String, observedRoot: AccessibilityNodeInfo? = null) {
     if (!canEnforce()) return
     if (!adultSiteStore.enabled) {

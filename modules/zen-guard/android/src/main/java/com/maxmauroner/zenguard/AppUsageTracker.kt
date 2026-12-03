@@ -39,6 +39,9 @@ internal class AppUsageTracker {
     return pending
   }
 
+  fun pendingUsageMs(packageName: String, elapsedMs: Long): Long? =
+    if (packageName == currentPackage) (elapsedMs - sinceElapsedMs).coerceAtLeast(0L) else null
+
   /** Drops any unbanked time, for when the guard is switched off. */
   fun reset() {
     currentPackage = null

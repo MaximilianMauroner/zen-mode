@@ -30,6 +30,7 @@ internal class YouTubeOwner(
   private var homeRevealedAt: Long? = null
   private var homeSubscriptionsAttempted = false
   private var homeExitAttempted = false
+  private var homeCountdownConfirmed = false
   private val homeDeadline = DeadlineTask(Handler(Looper.getMainLooper()), decide = ::onHomeDeadline)
   private val policy = EnforcementStateMachine()
   private val pager = YouTubeShortsPager()
@@ -252,6 +253,8 @@ internal class YouTubeOwner(
       cancelHomeVisit()
       return
     }
+    homeCountdownConfirmed = screen.incompleteWindowId == null &&
+      (screen.surface == YouTubeSurface.HOME || homePolicy.hasScrolledHomeContinuity)
     if (homeActionVisit !== visit) scheduleHomeVisit(visit)
     if (isScroll) homeScrolledAt = SystemClock.elapsedRealtime()
     if (!homeDeadline.isPending && !homeExitAttempted &&
@@ -334,6 +337,7 @@ internal class YouTubeOwner(
   }
 
   fun cancelHomeVisit() {
+    homeCountdownConfirmed = false
     homeDeadline.cancel()
     homePolicy.reset()
     homeActionVisit = null
@@ -342,6 +346,11 @@ internal class YouTubeOwner(
     homeRevealedAt = null
     homeSubscriptionsAttempted = false
     homeExitAttempted = false
+  }
+
+  fun remainingTimeMs(nowElapsedMs: Long): Long? {
+    if (!homeCountdownConfirmed || !homeEnabled() || !homeDeadline.isPending) return null
+    return homeActionVisit?.let { it.deadlineElapsedMs - nowElapsedMs }?.takeIf { it > 0L }
   }
 
   private fun recordYouTubeShortsStats(pageIndex: Int?, outcome: EnforcementStatsOutcome): Boolean {

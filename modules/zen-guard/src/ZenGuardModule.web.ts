@@ -7,6 +7,7 @@ class ZenGuardModule extends NativeModule<{}> {
     return {
       available: false,
       endScreen: 'focus',
+      showRemainingTime: false,
       serviceEnabled: false,
       serviceDisabledAt: null,
       serviceDisabledThrough: null,
@@ -51,6 +52,7 @@ class ZenGuardModule extends NativeModule<{}> {
   }
 
   async setEndScreen() {}
+  async setShowRemainingTime() {}
   async acknowledgeServiceDisabled() {}
   async startDiagnostics() { throw new Error('Diagnostic recording requires Android.'); }
   async stopDiagnostics() { throw new Error('Diagnostic recording requires Android.'); }

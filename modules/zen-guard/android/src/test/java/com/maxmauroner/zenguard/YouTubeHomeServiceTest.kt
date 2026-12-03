@@ -6,11 +6,13 @@ import android.content.Intent
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
 import android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.TextView
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,6 +28,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowWindowManagerImpl
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -67,6 +71,19 @@ class YouTubeHomeServiceTest {
     advance(1)
     assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
     assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
+  }
+
+  @Test fun `remaining time uses the Home deadline and disappears at expiry`() {
+    preferences.showRemainingTime = true
+    val tree = homeTree()
+    enter(tree)
+    val windows = Shadow.extract<ShadowWindowManagerImpl>(controller.get().getSystemService(WindowManager::class.java))
+    assertEquals("0:10 left", windows.views.filterIsInstance<TextView>().single().text.toString())
+    advance(2_000)
+    assertEquals("0:08 left", windows.views.filterIsInstance<TextView>().single().text.toString())
+    advance(8_000)
+    assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
+    assertTrue(windows.views.filterIsInstance<TextView>().isEmpty())
   }
 
   @Test fun `continuous Home events cannot extend the visit or repeat a navigation attempt`() {

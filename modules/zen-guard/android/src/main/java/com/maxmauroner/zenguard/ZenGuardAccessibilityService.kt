@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import org.json.JSONObject
@@ -50,6 +51,13 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     },
   )
   private lateinit var appRuleSafety: AppRuleSafety
+  private val remainingTimeOverlay by lazy {
+    RemainingTimeOverlay(
+      service = this,
+      enabled = { hasActiveProtection() && preferences.showRemainingTime && getSystemService(PowerManager::class.java).isInteractive },
+      readRemainingMs = ::foregroundRemainingTimeMs,
+    )
+  }
   private var browserIntervention: BrowserIntervention? = null
   private var systemReceiverRegistered = false
   private val systemReceiver = object : BroadcastReceiver() {
@@ -58,7 +66,9 @@ class ZenGuardAccessibilityService : AccessibilityService() {
         AccessibilityAccess.recordCleanShutdown(this@ZenGuardAccessibilityService)
         return
       }
-      if (intent?.action != Intent.ACTION_SCREEN_OFF || !hasActiveProtection()) return
+      if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+      remainingTimeOverlay.stop()
+      if (!hasActiveProtection()) return
       youtube.cancelHomeVisit()
       val nowMs = SystemClock.elapsedRealtime()
       x.screenOff(nowMs)
@@ -112,10 +122,24 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     wholeApp.start()
     x.start()
     instagram.start()
+    remainingTimeOverlay.refresh()
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
     if (!::preferences.isInitialized || event == null) return
+    if (event.packageName?.toString() == packageName && remainingTimeOverlay.ownsWindow(event.windowId)) return
+    try {
+      handleAccessibilityEvent(event)
+    } finally {
+      if (appRuleSafety.isSystemSettings(event.packageName?.toString())) {
+        remainingTimeOverlay.stop()
+      } else {
+        remainingTimeOverlay.refresh()
+      }
+    }
+  }
+
+  private fun handleAccessibilityEvent(event: AccessibilityEvent) {
     if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
       val foreground = when (val name = event.packageName?.toString()) {
         X_PACKAGE -> "x"
@@ -205,6 +229,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   }
 
   override fun onInterrupt() {
+    remainingTimeOverlay.stop()
     runCatching { Diagnostics.service(this, true, "interrupt") }
     wholeApp.closeAppRuleOverlay()
     browserIntervention?.end()
@@ -215,6 +240,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   }
 
   override fun onUnbind(intent: Intent?): Boolean {
+    remainingTimeOverlay.stop()
     heartbeatHandler.removeCallbacks(heartbeat)
     unregisterSystemReceiver()
     AccessibilityAccess.disconnected(this)
@@ -222,6 +248,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   }
 
   override fun onDestroy() {
+    remainingTimeOverlay.stop()
     heartbeatHandler.removeCallbacks(heartbeat)
     if (::preferences.isInitialized) AccessibilityAccess.disconnected(this)
     runCatching { Diagnostics.service(this, false, "destroy") }
@@ -246,6 +273,22 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   private fun hasActiveProtection(): Boolean =
     ::preferences.isInitialized && preferences.hasCurrentConsent && preferences.protectionEnabled
 
+  private fun foregroundRemainingTimeMs(): Long? {
+    val foreground = rootInActiveWindow?.packageName?.toString() ?: return null
+    if (wholeApp.hasRequestedCard || wholeApp.isClosingPackage(foreground) || appRuleSafety.isExempt(foreground)) return null
+    if (browserIntervention?.isBlocking(foreground) == true) return null
+    val nowMs = SystemClock.elapsedRealtime()
+    val feedRemaining = when (foreground) {
+      INSTAGRAM_PACKAGE -> if (instagram.isBlocking) return null else instagram.remainingTimeMs(nowMs)
+      X_PACKAGE -> if (x.isBlocking) return null else x.remainingTimeMs(nowMs)
+      YOUTUBE_PACKAGE -> youtube.remainingTimeMs(nowMs)
+      else -> null
+    }
+    val remaining = listOfNotNull(wholeApp.remainingTimeMs(foreground, nowMs), feedRemaining).minOrNull() ?: return null
+    if (appRuleSafety.hasSystemSettingsWindow(foreground, windows.map { it.root?.packageName?.toString() })) return null
+    return remaining
+  }
+
   /** Clear every in-memory action path without inspecting another app's screen. */
   private fun clearInactiveProtection() {
     browserIntervention?.end()
@@ -261,6 +304,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
    * delayed navigation, and tracked app-rule state without changing the in-app settings lock.
    */
   private fun enterSystemSettings() {
+    remainingTimeOverlay.stop()
     browserIntervention?.end()
     youtube.reset()
     stats.clear()

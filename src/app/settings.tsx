@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Platform, RefreshControl, Text, View } from 'react-native';
+import { Platform, RefreshControl, Switch, Text, View } from 'react-native';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 
@@ -14,7 +14,7 @@ import { getFeedPresentation } from '@/features/protection/feed-presentation';
 import { authorizeWeakening } from '@/features/protection/authorize-weakening';
 import { actionFailure, IDLE_ACTION, isReading, readValue, RUNNING_ACTION, type ActionState } from '@/features/protection/control-state';
 import { useGuardStatusFocus, useSharedGuardStatus } from '@/features/protection/guard-status-context';
-import { diagnosticsAvailable, getZenGuardStatus, openAccessibilitySettings, openInstagram, openYouTube, openYouTubeNotificationSettings, openX, setNativeProtectionEnabled, setEndScreen } from '@/features/protection/native';
+import { diagnosticsAvailable, getZenGuardStatus, openAccessibilitySettings, openInstagram, openYouTube, openYouTubeNotificationSettings, openX, setNativeProtectionEnabled, setEndScreen, setShowRemainingTime } from '@/features/protection/native';
 import { colors } from '@/theme/colors';
 
 /** System controls stay separate from feed settings and whole-app budgets. */
@@ -74,6 +74,23 @@ export default function SettingsScreen() {
       <WeakeningGateDialog gate={gate} />
       {action.kind === 'refused' || action.kind === 'failed' ? <SecondaryButton title="Manage lock" disabled={busy} onPress={() => router.navigate('/lock')} /> : null}
       {read.kind === 'failed' ? <SecondaryButton title="Try again" disabled={busy || loading} onPress={() => void refresh()} /> : null}
+      <RowGroup>
+        <View className="min-h-14 flex-row items-center justify-between gap-4 py-3">
+          <View className="flex-1">
+            <Text className="text-item font-semibold text-copy">See remaining time</Text>
+            <Text className="mt-0.5 text-support text-muted">Show a translucent countdown over the current app while a time limit is active.</Text>
+          </View>
+          <Switch
+            accessibilityLabel="See remaining time"
+            accessibilityState={{ checked: status?.showRemainingTime === true, disabled }}
+            disabled={disabled}
+            value={status?.showRemainingTime === true}
+            onValueChange={(value) => runAction(async () => { await setShowRemainingTime(value); await refresh(); })}
+            trackColor={{ false: colors.track, true: colors.accent }}
+            thumbColor={status?.showRemainingTime ? colors.onAccent : colors.copy}
+          />
+        </View>
+      </RowGroup>
       <View className="gap-3">
         <Text accessibilityRole="header" className="text-title font-semibold text-copy">End screen</Text>
         <Text className="text-body text-muted">Choose what appears when a visit or daily limit ends.</Text>

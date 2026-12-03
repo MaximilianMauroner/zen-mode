@@ -516,6 +516,7 @@ class AppRuleTimerServiceTest {
   }
 
   @Test fun `untouched timed visit ends with a live downtime card then offers Start`() {
+    ZenGuardPreferences(context).showRemainingTime = true
     IntentAppStore(context).setIntent(APP, 1, 1)
     openApp(APP)
     showOverlayWindow(APP)
@@ -524,9 +525,14 @@ class AppRuleTimerServiceTest {
     assertNull(overlay().requestedPackage())
     showAppWindows(APP)
 
-    advance(Duration.ofMillis(60_020L))
+    advance(Duration.ofSeconds(1))
+    assertTrue(remainingTimeView()?.text.toString() in setOf("1:00 left", "0:59 left"))
+    advance(Duration.ofSeconds(2))
+    assertTrue(remainingTimeView()?.text.toString() in setOf("0:58 left", "0:57 left"))
+    advance(Duration.ofMillis(57_020L))
     showOverlayWindow(APP)
     assertEquals(AppRuleOverlayMode.COOLDOWN, overlay().mode)
+    assertNull(remainingTimeView())
     assertTrue(texts().contains("Available again in 1:00"))
     assertEquals(2L, count(EnforcementReason.TIMED_VISIT))
     advance(Duration.ofSeconds(1))
@@ -535,6 +541,95 @@ class AppRuleTimerServiceTest {
     advance(Duration.ofSeconds(60))
     assertEquals(AppRuleOverlayMode.ASK, overlay().mode)
     assertTrue(texts().any { it.startsWith("1 min · until") })
+  }
+
+  @Test fun `remaining time is optional and follows the active app and protection state`() {
+    val preferences = ZenGuardPreferences(context)
+    assertFalse(preferences.showRemainingTime)
+    AppLimitStore(context).setLimit(APP, 2)
+    showAppWindows(APP)
+    windowEvent(APP)
+    assertNull(remainingTimeView())
+
+    preferences.showRemainingTime = true
+    windowEvent(APP)
+    val timer = requireNotNull(remainingTimeView())
+    assertEquals("2:00 left", timer.text.toString())
+    val params = timer.layoutParams as WindowManager.LayoutParams
+    assertEquals(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, params.type)
+    assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+    assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+    assertTrue(timer.alpha in 0f..<1f)
+    advance(Duration.ofSeconds(2))
+    assertEquals("1:58 left", remainingTimeView()?.text.toString())
+
+    showAppWindows(OTHER_APP)
+    windowEvent(OTHER_APP)
+    assertNull(remainingTimeView())
+    showAppWindows(APP)
+    windowEvent(APP)
+    assertEquals("1:58 left", remainingTimeView()?.text.toString())
+
+    preferences.showRemainingTime = false
+    advance(Duration.ofSeconds(1))
+    assertNull(remainingTimeView())
+    preferences.showRemainingTime = true
+    windowEvent(APP)
+    assertTrue(remainingTimeView() != null)
+    openSystemSettings()
+    assertNull(remainingTimeView())
+    showAppWindows(APP)
+    windowEvent(APP)
+    assertTrue(remainingTimeView() != null)
+    turnScreenOff()
+    assertNull(remainingTimeView())
+    shadowOf(context.getSystemService(PowerManager::class.java)).setIsInteractive(true)
+    windowEvent(APP)
+    assertTrue(remainingTimeView() != null)
+    preferences.protectionEnabled = false
+    advance(Duration.ofSeconds(1))
+    assertNull(remainingTimeView())
+  }
+
+  @Test fun `remaining time shows the shortest allowance and disappears on the limit card`() {
+    ZenGuardPreferences(context).showRemainingTime = true
+    IntentAppStore(context).setIntent(APP, 1, 1)
+    RollingLimitStore(context).apply {
+      setRule(APP, 1, 15)
+      addUsage(APP, 40_000L, wallNow())
+    }
+    openApp(APP)
+    showOverlayWindow(APP)
+    assertNull(remainingTimeView())
+    views().filterIsInstance<Button>().single { it.text.startsWith("1 min · until") }.performClick()
+    showAppWindows(APP)
+    windowEvent(APP)
+    assertEquals("0:20 left", remainingTimeView()?.text.toString())
+    advance(Duration.ofSeconds(2))
+    assertEquals("0:18 left", remainingTimeView()?.text.toString())
+    advance(Duration.ofSeconds(30))
+    assertEquals(AppRuleOverlayMode.LIMIT, overlay().mode)
+    assertNull(remainingTimeView())
+  }
+
+  @Test fun `remaining time follows an observed Instagram Home feed and clears on an unknown surface`() {
+    ZenGuardPreferences(context).apply {
+      showRemainingTime = true
+      instagramObservationMode = true
+      instagramHomeMinutes = 1
+    }
+    observeInstagramHome()
+    assertNull(remainingTimeView())
+
+    ZenGuardPreferences(context).instagramObservationMode = false
+    observeInstagramHome()
+    assertEquals("1:00 left", remainingTimeView()?.text.toString())
+    advance(Duration.ofSeconds(2))
+    assertEquals("0:58 left", remainingTimeView()?.text.toString())
+
+    showContentAppWindow(node(INSTAGRAM))
+    contentEvent(INSTAGRAM)
+    assertNull(remainingTimeView())
   }
 
   @Test fun `stop times advance while the foreground window cannot be read`() {
@@ -1730,6 +1825,11 @@ class AppRuleTimerServiceTest {
   private fun wholeApp(): WholeAppOwner = controller.get().privateField("wholeApp")
   private fun overlay(): AppRuleOverlay = wholeApp().privateField("appRuleOverlay")
   private fun texts(): List<String> = views().filterIsInstance<TextView>().map { it.text.toString() }.toList()
+  private fun remainingTimeView(): TextView? {
+    val windows = Shadow.extract<ShadowWindowManagerImpl>(controller.get().getSystemService(WindowManager::class.java))
+    return windows.views.filterIsInstance<TextView>().singleOrNull { it.text.endsWith(" left") }
+  }
+
   private fun views(): Sequence<View> {
     val root = overlay().privateField<View?>("root") ?: return emptySequence()
     fun children(view: View): Sequence<View> = sequence {

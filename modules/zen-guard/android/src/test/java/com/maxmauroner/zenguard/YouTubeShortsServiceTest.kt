@@ -518,6 +518,39 @@ class YouTubeShortsServiceTest {
     assertEquals(0L, EnforcementStatsStore(context).snapshot().counts[EnforcementReason.YOUTUBE_SHORTS.key] ?: 0L)
   }
 
+  @Test fun `Home that reopens on its remembered Subs tab confirms a requested exit`() {
+    val tree = shortsTree()
+    showRoot(tree.root)
+    val service = controller.get()
+
+    service.onAccessibilityEvent(event(TYPE_VIEW_SCROLLED, tree.pager, 6, 6, 0))
+    service.onAccessibilityEvent(event(TYPE_VIEW_SCROLLED, tree.pager, 6, 7, 1))
+    service.onAccessibilityEvent(event(TYPE_VIEW_SCROLLED, tree.pager, 7, 7, 1))
+    assertEquals(listOf(ACTION_CLICK), shadowOf(tree.home).performedActions)
+
+    showRoot(homeSectionTree(selectedTopTab = "Subs", selectedBottomTab = "Home"))
+    service.onAccessibilityEvent(event(TYPE_WINDOW_CONTENT_CHANGED, null))
+
+    assertEquals(1L, shortsInterventions())
+  }
+
+  @Test fun `a top tab bar under another bottom tab does not confirm a requested exit`() {
+    val tree = shortsTree()
+    showRoot(tree.root)
+    val service = controller.get()
+
+    service.onAccessibilityEvent(event(TYPE_VIEW_SCROLLED, tree.pager, 6, 6, 0))
+    service.onAccessibilityEvent(event(TYPE_VIEW_SCROLLED, tree.pager, 6, 7, 1))
+    service.onAccessibilityEvent(event(TYPE_VIEW_SCROLLED, tree.pager, 7, 7, 1))
+
+    showRoot(homeSectionTree(selectedTopTab = "Subs", selectedBottomTab = "You"))
+    service.onAccessibilityEvent(event(TYPE_WINDOW_CONTENT_CHANGED, null))
+    showRoot(homeSectionTree(selectedTopTab = null, selectedBottomTab = "Home"))
+    service.onAccessibilityEvent(event(TYPE_WINDOW_CONTENT_CHANGED, null))
+
+    assertEquals(0L, shortsInterventions())
+  }
+
   @Test fun `an ordinary watch observation does not confirm a requested exit`() {
     val tree = shortsTree()
     showRoot(tree.root)
@@ -573,6 +606,36 @@ class YouTubeShortsServiceTest {
     shadowOf(root).addChild(pager)
     shadowOf(root).addChild(tabs)
     return ShortsTree(root, pager, page, progress, home)
+  }
+
+  private fun homeSectionTree(selectedTopTab: String?, selectedBottomTab: String): AccessibilityNodeInfo {
+    fun node(id: String = "", label: String = "", selected: Boolean = false) = AccessibilityNodeInfo.obtain().apply {
+      packageName = YOUTUBE
+      isVisibleToUser = true
+      viewIdResourceName = id
+      contentDescription = label
+      isSelected = selected
+    }
+    val topBar = node("$YOUTUBE:id/home_tabs_bar")
+    listOf("Home", "Subs").forEach { label ->
+      val tab = node("$YOUTUBE:id/tabs_bar_text_tab_view").apply {
+        className = "android.widget.Button"
+        isClickable = true
+        isEnabled = true
+      }
+      shadowOf(tab).addChild(node(label = label, selected = label == selectedTopTab))
+      shadowOf(topBar).addChild(tab)
+    }
+    val browse = node("$YOUTUBE:id/browse_fragment_layout_coordinator_layout")
+    shadowOf(browse).addChild(topBar)
+    val pivot = node("$YOUTUBE:id/pivot_bar")
+    listOf("Home", "Shorts", "You").forEach { label ->
+      shadowOf(pivot).addChild(node(label = label, selected = label == selectedBottomTab))
+    }
+    return node().also { root ->
+      shadowOf(root).addChild(browse)
+      shadowOf(root).addChild(pivot)
+    }
   }
 
   private fun shortsInterventions(): Long =

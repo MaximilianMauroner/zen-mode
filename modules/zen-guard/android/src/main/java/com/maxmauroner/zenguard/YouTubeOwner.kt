@@ -125,7 +125,9 @@ internal class YouTubeOwner(
         .put("homeEnabled", preferences.youtubeHomeEnabled).put("homeObserved", preferences.youtubeHomeObserved))
     }
     if (!result.isShortsViewer) {
-      exitResult.confirmed(surface, SystemClock.elapsedRealtime())?.let { exit ->
+      exitResult.confirmed(SystemClock.elapsedRealtime()) {
+        surface == YouTubeSurface.HOME || YouTubeSurfaceDetector.showsHomeSection(root)
+      }?.let { exit ->
         recordYouTubeShortsStats(exit.pageIndex, EnforcementStatsOutcome.SUCCESS)
         resultOverlay.show()
       }

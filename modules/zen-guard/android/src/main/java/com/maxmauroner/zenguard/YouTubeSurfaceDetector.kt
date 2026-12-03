@@ -46,6 +46,22 @@ internal object YouTubeSurfaceDetector {
       signals.none { it.viewId.removePrefix(prefix) in adIds }
   }
 
+  /** Home can reopen on its remembered top tab: bottom Home is selected and one top tab in the browse page is selected. */
+  fun showsHomeSection(root: AccessibilityNodeInfo): Boolean {
+    if (root.packageName?.toString() != YOUTUBE_PACKAGE || !root.isVisibleToUser) return false
+    val nodes = visibleNodes(root) ?: return false
+    if (ShortsDetector.detect(nodes.map(::signal)).isShortsViewer) return false
+    val browse = nodes.singleOrNull {
+      it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/browse_fragment_layout_coordinator_layout"
+    } ?: return false
+    val topBar = nodes.singleOrNull { it.viewIdResourceName in topTabsBarIds } ?: return false
+    if (topBar !in (visibleNodes(browse) ?: return false)) return false
+    val tabs = topTabs(visibleNodes(topBar) ?: return false)
+    if (tabs.count { tab -> visibleNodes(tab)?.any { it.isSelected } == true } != 1) return false
+    val pivotBar = nodes.singleOrNull { it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/pivot_bar" } ?: return false
+    return selectedNavigationLabels(visibleNodes(pivotBar) ?: return false) == setOf("home")
+  }
+
   fun inspect(root: AccessibilityNodeInfo): YouTubeScreen {
     if (root.packageName?.toString() != YOUTUBE_PACKAGE || !root.isVisibleToUser) {
       return YouTubeScreen(YouTubeSurface.UNKNOWN)
@@ -84,11 +100,7 @@ internal object YouTubeSurfaceDetector {
       selectedHomeSubscriptions(topTabNodes) ?: return unknown
     } else null
     val bottomHomeSelected = if (pivotBar != null) {
-      val navigation = visibleNodes(pivotBar) ?: return unknown
-      val selectedLabels = navigation.filter { it.isSelected }
-        .flatMap { labels(signal(it)) }
-        .filter(navigationLabels::contains)
-        .toSet()
+      val selectedLabels = selectedNavigationLabels(visibleNodes(pivotBar) ?: return unknown)
       if (selectedLabels.isNotEmpty() && selectedLabels != setOf("home")) return unknown
       selectedLabels == setOf("home")
     } else false
@@ -101,11 +113,16 @@ internal object YouTubeSurfaceDetector {
     )
   }
 
+  private fun selectedNavigationLabels(navigation: List<AccessibilityNodeInfo>): Set<String> =
+    navigation.filter { it.isSelected }.flatMap { labels(signal(it)) }.filter(navigationLabels::contains).toSet()
+
+  private fun topTabs(topTabNodes: List<AccessibilityNodeInfo>): List<AccessibilityNodeInfo> = topTabNodes.filter {
+    it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/tabs_bar_text_tab_view" &&
+      it.className?.toString() == "android.widget.Button"
+  }
+
   private fun selectedHomeSubscriptions(topTabNodes: List<AccessibilityNodeInfo>): AccessibilityNodeInfo? {
-    val tabs = topTabNodes.filter {
-      it.viewIdResourceName == "$YOUTUBE_PACKAGE:id/tabs_bar_text_tab_view" &&
-        it.className?.toString() == "android.widget.Button"
-    }
+    val tabs = topTabs(topTabNodes)
     val home = tabs.singleOrNull { controlLabels(it) == setOf("home") } ?: return null
     val subscriptions = tabs.singleOrNull {
       val labels = controlLabels(it)

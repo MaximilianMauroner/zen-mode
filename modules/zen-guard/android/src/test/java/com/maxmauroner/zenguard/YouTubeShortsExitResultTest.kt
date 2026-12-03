@@ -8,18 +8,18 @@ class YouTubeShortsExitResultTest {
   @Test fun `only confirmed Home produces one result`() {
     val result = YouTubeShortsExitResult()
     result.requested(4, 1_000L)
-    assertNull(result.confirmed(YouTubeSurface.UNKNOWN, 1_100L))
-    assertEquals(4, result.confirmed(YouTubeSurface.HOME, 1_200L)?.pageIndex)
-    assertNull(result.confirmed(YouTubeSurface.HOME, 1_300L))
+    assertNull(result.confirmed(1_100L) { false })
+    assertEquals(4, result.confirmed(1_200L) { true }?.pageIndex)
+    assertNull(result.confirmed(1_300L) { true })
   }
 
   @Test fun `stale or cleared navigation never produces a result`() {
     val result = YouTubeShortsExitResult()
     result.requested(2, 1_000L)
-    assertNull(result.confirmed(YouTubeSurface.HOME, 4_001L))
+    assertNull(result.confirmed(4_001L) { true })
     result.requested(3, 5_000L)
     result.clear()
-    assertNull(result.confirmed(YouTubeSurface.HOME, 5_100L))
+    assertNull(result.confirmed(5_100L) { true })
   }
 
   @Test fun `unverified trees never confirm even with a selected Home tab`() {
@@ -35,9 +35,9 @@ class YouTubeShortsExitResultTest {
       val result = YouTubeShortsExitResult()
       result.requested(4, 1_000L)
       val surface = YouTubeSurfaceDetector.detect(nodes)
-      assertNull(result.confirmed(surface, 1_100L))
+      assertNull(result.confirmed(1_100L) { surface == YouTubeSurface.HOME })
       // An unknown observation must not consume a still-valid pending request.
-      assertEquals(4, result.confirmed(YouTubeSurface.HOME, 1_200L)?.pageIndex)
+      assertEquals(4, result.confirmed(1_200L) { true }?.pageIndex)
     }
   }
 }

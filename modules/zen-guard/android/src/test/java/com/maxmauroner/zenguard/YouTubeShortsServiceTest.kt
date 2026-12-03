@@ -160,6 +160,23 @@ class YouTubeShortsServiceTest {
     assertEquals(listOf(ACTION_DISMISS), shadowOf(tree.root).performedActions)
   }
 
+  @Test fun `PiP events without a dismiss action do not delay the dismissal once the menu closes`() {
+    val tree = shortsTree(rowIndex = 1)
+    val window = shortsWindow(tree, pictureInPicture = true)
+    val service = controller.get()
+    showPip(window, foreignRoot())
+    service.onAccessibilityEvent(windowsChanged(window.id, AccessibilityEvent.WINDOWS_CHANGE_ADDED))
+    tree.root.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS)
+    setPage(tree, 2)
+    service.onAccessibilityEvent(event(TYPE_VIEW_SCROLLED, tree.pager, -1, -1, 0).apply { shadowOf(this).setWindowId(window.id) })
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
+    service.onAccessibilityEvent(event(TYPE_WINDOW_CONTENT_CHANGED, null).apply { shadowOf(this).setWindowId(window.id) })
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+    tree.root.addAction(ACTION_DISMISS)
+    service.onAccessibilityEvent(event(TYPE_WINDOW_CONTENT_CHANGED, null).apply { shadowOf(this).setWindowId(window.id) })
+    assertEquals(listOf(ACTION_DISMISS), shadowOf(tree.root).performedActions)
+  }
+
   @Test fun `a regular PiP video or a Shorts PiP without a page index cannot trigger dismissal`() {
     val tree = shortsTree()
     val window = shortsWindow(tree, pictureInPicture = true)

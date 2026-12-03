@@ -161,15 +161,18 @@ internal class YouTubeOwner(
       scrollY = event?.scrollY ?: -1,
     )
     val pageIndex = page?.collectionItemInfo?.rowIndex ?: pagerTransitionIndex
+    val dismissAvailable = root.actionList.any { it.id == AccessibilityNodeInfo.ACTION_DISMISS }
     if (pictureInPictureWindowId != null) runCatching {
       if (Diagnostics.isRecording(service)) Diagnostics.record(service, "youtube_pip", JSONObject()
-        .put("pageIndex", pageIndex).put("dismissAvailable", root.actionList.any { it.id == AccessibilityNodeInfo.ACTION_DISMISS }))
+        .put("pageIndex", pageIndex).put("dismissAvailable", dismissAvailable))
     }
     if (policy.next(
         isShorts = true,
         pageIndex = pageIndex,
         nowMs = SystemClock.elapsedRealtime(),
         pagerTransitionIndex = pagerTransitionIndex,
+        canAct = pictureInPictureWindowId == null ||
+          (dismissAvailable && canEnforce() && pipExit?.windowId != pictureInPictureWindowId),
       ) == EnforcementAction.LEAVE_SHORTS
     ) {
       if (pictureInPictureWindowId != null) {
@@ -188,8 +191,6 @@ internal class YouTubeOwner(
   }
 
   private fun dismissPictureInPicture(root: AccessibilityNodeInfo, windowId: Int) {
-    if (!canEnforce() || pipExit?.windowId == windowId) return
-    if (root.actionList.none { it.id == AccessibilityNodeInfo.ACTION_DISMISS }) return
     val pageIndex = policy.pendingExitPageIndex() ?: return
     val dismissed = root.performAction(AccessibilityNodeInfo.ACTION_DISMISS)
     runCatching { Diagnostics.record(service, "youtube_action", JSONObject().put("action", "dismiss_pip_shorts").put("dismissed", dismissed), true) }

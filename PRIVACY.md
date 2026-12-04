@@ -47,13 +47,18 @@ inventory are not sent to Lab4Code or another server.
 
 Zen Mode stores the following in Android app-private storage:
 
-- feed, app-limit, timed-visit, rolling-window, and website rules;
+- feed, app-limit, timed-visit, rolling-window, earned-time, intent-question,
+  and website rules;
 - selected app package names and user-added blocked hostnames;
 - consent, setup, protection, observation, browser-readiness, and settings-lock
   state;
+- Accessibility service status, such as when the service was last enabled,
+  disabled, or running;
 - display choices such as the end screen and the remaining-time countdown;
-- daily and rolling usage totals, timed-visit end times, and rolling timestamp
-  slices; and
+- daily and rolling usage totals, earned-time balances, feed usage and lockout
+  timing, stop/continue counts, visit end times, downtime between visits, and
+  rolling timestamp slices;
+- intervention counts by category, with the last action and its time; and
 - privacy-reduced detection summaries such as timestamps, counters, fixed
   surface/reason values, and observed-signal flags.
 

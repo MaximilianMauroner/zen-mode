@@ -14,7 +14,7 @@ Historical code-7 evidence below does not identify today's installed Play build.
 | App name | `Zen Mode` in `app.json`. |
 | Play app | Console app `4973526737842711493`, personal developer `6468274858330069554`; Console changes are maintained separately from this repository. |
 | Android application ID | `com.lab4code.zenmode` in `app.json`; the owner selected it as the permanent Play package ID and the Console app has been created with it. |
-| Current source version | `app.json` is the source of truth. At this revision it declares `versionName` `0.1.5` and Android `versionCode` `8`; the consistency test keeps this statement aligned when the source version changes. |
+| Current source version | `app.json` is the source of truth for `versionName` and Android `versionCode`. |
 | Historical verified artifact | The dated code-7 AAB evidence below refers to the `0.1.5` artifact that was independently matched, replaced code 6 in Internal release 1, and reported Active, available to internal testers, and Not reviewed at 08:54 UTC on 2026-09-16 on track `4700894893507986209`. No production release exists. |
 | Protection target | Android only. Web checks the interface; iOS does not provide protection. |
 | Accessibility service | The native module declares `BIND_ACCESSIBILITY_SERVICE`, can retrieve window content, and receives window/content, click, and scroll events. The service is marked `isAccessibilityTool=false`. |

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const NATIVE_SOURCE = 'modules/zen-guard/android/src/main/java/com/maxmauroner/zenguard';
 const policy = read('PRIVACY.md').replace(/\s+/g, ' ');
-const preferences = read('modules/zen-guard/android/src/main/java/com/maxmauroner/zenguard/ZenGuardPreferences.kt');
+const preferences = read(`${NATIVE_SOURCE}/ZenGuardPreferences.kt`);
 
 const DISCLOSED_BY = {
   end_screen: 'display choices',
@@ -28,6 +29,42 @@ const DISCLOSED_BY = {
   instagram_signal_mask: 'detection summaries',
   instagram_last_detection_reason: 'detection summaries',
 };
+
+const STORE_DISCLOSED_BY = {
+  zen_guard_preferences: 'display choices',
+  zen_guard_accessibility_access: 'Accessibility service status',
+  zen_guard_adult_sites: 'website rules',
+  zen_guard_app_limits: 'daily and rolling usage totals',
+  zen_guard_daily_tally: 'stop/continue counts',
+  zen_guard_earned_time: 'earned-time balances',
+  zen_guard_enforcement_stats: 'intervention counts',
+  zen_guard_home_feed_integrity: 'feed usage and lockout timing',
+  zen_guard_home_feed_status: 'feed usage and lockout timing',
+  zen_guard_intent_apps: 'intent-question',
+  zen_guard_rolling_limits: 'rolling timestamp slices',
+  x_diagnostics: 'diagnostic recording',
+};
+
+test('every guard preferences file is disclosed in PRIVACY.md', () => {
+  const sources = readdirSync(new URL(`../${NATIVE_SOURCE}`, import.meta.url))
+    .filter((file) => file.endsWith('.kt'))
+    .map((file) => read(`${NATIVE_SOURCE}/${file}`))
+    .filter((source) => source.includes('getSharedPreferences('));
+  const files = new Set(sources.flatMap((source) => [
+    ...source.matchAll(/FILE_NAME = "([^"]+)"/g),
+    ...source.matchAll(/getSharedPreferences\(\s*"([^"]+)"/g),
+  ].map(([, file]) => file)));
+  assert.ok(files.size >= 10, 'Expected the guard preferences files.');
+  const undisclosed = [...files].filter((file) => !STORE_DISCLOSED_BY[file]);
+  assert.deepEqual(
+    undisclosed,
+    [],
+    'Describe what each new preferences file stores under "Information stored on the device" in PRIVACY.md, then map it here.',
+  );
+  for (const [file, phrase] of Object.entries(STORE_DISCLOSED_BY)) {
+    assert.ok(policy.includes(phrase), `PRIVACY.md must still say "${phrase}" to disclose ${file}.`);
+  }
+});
 
 test('every stored guard preference is disclosed in PRIVACY.md', () => {
   const stored = [...preferences.matchAll(/const val KEY_\w+ = "([^"]+)"/g)].map(([, key]) => key);

@@ -44,16 +44,18 @@ test('the module declares only the accessibility service, the notification liste
 test('the accessibility service reads windows but cannot take screenshots, perform gestures, or filter keys', () => {
   assert.deepEqual(
     {
-      events: attribute(serviceConfig, 'accessibilityEventTypes'),
-      flags: attribute(serviceConfig, 'accessibilityFlags'),
+      events: sorted(attribute(serviceConfig, 'accessibilityEventTypes').split('|')),
+      flags: sorted(attribute(serviceConfig, 'accessibilityFlags').split('|')),
+      windows: attribute(serviceConfig, 'canRetrieveWindowContent'),
       screenshots: attribute(serviceConfig, 'canTakeScreenshot'),
       gestures: attribute(serviceConfig, 'canPerformGestures'),
       keys: attribute(serviceConfig, 'canRequestFilterKeyEvents'),
       touch: attribute(serviceConfig, 'canRequestTouchExplorationMode'),
     },
     {
-      events: 'typeWindowStateChanged|typeWindowsChanged|typeWindowContentChanged|typeViewClicked|typeViewScrolled',
-      flags: 'flagReportViewIds|flagRetrieveInteractiveWindows',
+      events: sorted(['typeWindowStateChanged', 'typeWindowsChanged', 'typeWindowContentChanged', 'typeViewClicked', 'typeViewScrolled']),
+      flags: sorted(['flagReportViewIds', 'flagRetrieveInteractiveWindows']),
+      windows: 'true',
       screenshots: undefined,
       gestures: undefined,
       keys: undefined,

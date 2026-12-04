@@ -10,6 +10,14 @@ const NATIVE_BOUNDARY_MESSAGE =
   'Call the Android module only through src/features/protection/native.ts. Type-only imports from modules/zen-guard are fine.';
 const LAYER_MESSAGE =
   'Routes live in src/app, reusable UI in src/components, and app logic in src/features. Logic must not import UI, and UI must not import routes.';
+const SEND_MESSAGE =
+  'Only the global fetch in src/features/feedback/reports.ts may send data. PRIVACY.md and the Play Data safety answers depend on that.';
+const ROUTES = ['@/app', '@/app/*', '**/app', '**/app/**'];
+const UI = ['@/components', '@/components/*', '**/components', '**/components/**'];
+const restrictImports = (layers) => ['error', {
+  paths: [{ name: 'expo/fetch', message: SEND_MESSAGE }],
+  patterns: layers.length ? [{ group: layers, message: LAYER_MESSAGE }] : [],
+}];
 
 module.exports = defineConfig([
   expoConfig,
@@ -45,19 +53,19 @@ module.exports = defineConfig([
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/features/feedback/reports.ts'],
     rules: {
-      'no-restricted-globals': ['error', { name: 'fetch', message: 'Only src/features/feedback/reports.ts may send data. PRIVACY.md and the Play Data safety answers depend on that.' }],
+      'no-restricted-globals': ['error', { globals: [{ name: 'fetch', message: SEND_MESSAGE }], checkGlobalObject: true }],
     },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    rules: { 'no-restricted-imports': restrictImports([]) },
   },
   {
     files: ['src/components/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: [{ group: ['@/app', '@/app/*'], message: LAYER_MESSAGE }] }],
-    },
+    rules: { 'no-restricted-imports': restrictImports(ROUTES) },
   },
   {
     files: ['src/features/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: [{ group: ['@/app', '@/app/*', '@/components', '@/components/*'], message: LAYER_MESSAGE }] }],
-    },
+    rules: { 'no-restricted-imports': restrictImports([...ROUTES, ...UI]) },
   },
 ]);

@@ -248,8 +248,9 @@ internal class XGuardStateMachine {
 internal object XDetector {
   fun detect(nodes: List<NodeSignal>): XSurface = when {
     nodes.any { it.viewId == "scaffold_home_tabbed" } -> XSurface.HOME
-    nodes.any { it.viewId in setOf("Search", "MainLanding") } -> XSurface.OTHER
+    nodes.any { it.viewId == "Search" } -> XSurface.OTHER
     nodes.any { it.viewId == "PostDetail" } -> XSurface.POST
+    nodes.any { it.viewId == "MainLanding" } -> XSurface.OTHER
     nodes.any { it.viewId == "VideoTab" } -> XSurface.VIDEO
     else -> XSurface.UNKNOWN
   }

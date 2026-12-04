@@ -7,7 +7,7 @@ class XGuardStateMachineTest {
   @Test fun `opening a post pauses Home time without resetting the allowance`() {
     val guard = XGuardStateMachine()
     val settings = XSettings(homeAllowanceMs = 300_000L)
-    val post = XDetector.detect(listOf(NodeSignal(viewId = "PostDetail")))
+    val post = XDetector.detect(listOf(NodeSignal(viewId = "MainLanding"), NodeSignal(viewId = "PostDetail")))
 
     guard.next(XSurface.HOME, 0L, settings)
     assertEquals(XAction.NONE, guard.next(post, 240_000L, settings))
@@ -333,6 +333,11 @@ class XGuardStateMachineTest {
     assertEquals(XSurface.HOME, XDetector.detect(listOf(NodeSignal(viewId = "scaffold_home_tabbed"))))
     assertEquals(XSurface.VIDEO, XDetector.detect(listOf(NodeSignal(viewId = "VideoTab"))))
     assertEquals(XSurface.OTHER, XDetector.detect(listOf(NodeSignal(viewId = "Search"))))
+    assertEquals(XSurface.OTHER, XDetector.detect(listOf(NodeSignal(viewId = "MainLanding"))))
+    assertEquals(
+      XSurface.OTHER,
+      XDetector.detect(listOf(NodeSignal(viewId = "Search"), NodeSignal(viewId = "PostDetail"))),
+    )
     assertEquals(
       XSurface.HOME,
       XDetector.detect(listOf(NodeSignal(viewId = "VideoTab"), NodeSignal(viewId = "scaffold_home_tabbed"))),

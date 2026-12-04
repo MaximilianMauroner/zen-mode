@@ -170,7 +170,8 @@ class XServiceBehaviorTest {
     deliver(X)
     advanceSeconds(45)
 
-    showRoot(node(X, "PostDetail"))
+    val post = node(X, "MainLanding").also { shadowOf(it).addChild(node(X, "PostDetail")) }
+    showRoot(post)
     deliver(X)
     advanceSeconds(30)
     assertEquals(45_000L, storedHome().usedMs)

@@ -3,8 +3,8 @@
 Internal release-preparation checklist for the Android app. This records the
 repository state and dated release evidence. It does not publish or send anything externally.
 
-For the 2026-09-26 release/QA identity audit and short physical acceptance
-journeys, start with [Android acceptance handoff](android-acceptance-handoff.md).
+The 2026-09-26 release/QA identity audit is in
+`git show 4e21e15:docs/android-acceptance-handoff.md`.
 Historical code-7 evidence below does not identify today's installed Play build.
 
 ## Current facts
@@ -14,14 +14,14 @@ Historical code-7 evidence below does not identify today's installed Play build.
 | App name | `Zen Mode` in `app.json`. |
 | Play app | Console app `4973526737842711493`, personal developer `6468274858330069554`; Console changes are maintained separately from this repository. |
 | Android application ID | `com.lab4code.zenmode` in `app.json`; the owner selected it as the permanent Play package ID and the Console app has been created with it. |
-| Current source version | `app.json` is the source of truth. At this revision it declares `versionName` `0.1.5` and Android `versionCode` `8`; the consistency test keeps this statement aligned when the source version changes. |
+| Current source version | `app.json` is the source of truth for `versionName` and Android `versionCode`. |
 | Historical verified artifact | The dated code-7 AAB evidence below refers to the `0.1.5` artifact that was independently matched, replaced code 6 in Internal release 1, and reported Active, available to internal testers, and Not reviewed at 08:54 UTC on 2026-09-16 on track `4700894893507986209`. No production release exists. |
 | Protection target | Android only. Web checks the interface; iOS does not provide protection. |
 | Accessibility service | The native module declares `BIND_ACCESSIBILITY_SERVICE`, can retrieve window content, and receives window/content, click, and scroll events. The service is marked `isAccessibilityTool=false`. |
-| Supported feed surfaces | YouTube Shorts; Instagram Reels, Home, Explore, and Direct Messages for setup/provenance; X Home and video viewer. X support is for the Android app package, not the browser. |
+| Supported feed surfaces | YouTube Shorts and Home (Home is off by default); Instagram Reels, Home, Explore, and Direct Messages for setup/provenance; X Home and video viewer. X support is for the Android app package, not the browser. |
 | Supported browser probes | Chrome, Samsung Internet, Opera, and Firefox have package-specific address-bar adapters. Each remains unverified until its current stable normal/private modes pass on-device checks. |
-| Website rules | The adult-site switch is off by default. A small bundled hostname catalog and up to 100 user-added domains are matched locally. Visited addresses are not persisted. This is reactive accessibility enforcement, not network filtering. |
-| Other app rules | Launchable Android apps can receive daily, timed-visit, or rolling-window rules. Foreground package events are used to charge configured app rules. |
+| Website rules | The adult-site switch is on by default. A small bundled hostname catalog and up to 100 user-added domains are matched locally. Visited addresses are not persisted. This is reactive accessibility enforcement, not network filtering. |
+| Other app rules | Launchable Android apps can receive daily, timed-visit, rolling-window, or earned-time rules. Foreground package events are used to charge configured app rules. |
 | Package visibility | The module queries only YouTube, Instagram, X, Chrome, Samsung Internet, Opera, Firefox, launcher activities, and exact Android Settings intents used to preserve the Accessibility escape path. Settings handlers are exempted only when Android identifies them as system or updated-system apps. `app.json` blocks unrelated storage and overlay permissions. Verify the merged release manifest. |
 | Listing decisions | Free, Productivity, support@lab4code.com, repository website, no ads/AD_ID, no account requirement, target ages 13–15/16–17/18+, IARC PEGI 3 / ESRB Everyone. Console operator reports these plus the listing text, icon, and public policy URL saved as a draft. |
 | Public policy identity | Maximilian Mauroner (Lab4Code), Italy, support@lab4code.com; explicitly approved for publication. No street address is published. |
@@ -40,7 +40,7 @@ not stand in for native visual interaction or a signed Play artifact.
 | Journey or control | Acceptance outcome | Exact source and test evidence | State |
 | --- | --- | --- | --- |
 | First use and disclosure | The first screen says what Zen Mode limits, that it is Android-only, and that supported feeds/sites need checks after access. Consent still precedes native protection. | [setup.tsx](../src/app/setup.tsx), [setup.ts](../src/features/protection/setup.ts), [setup-policy.test.mjs](../tests/setup-policy.test.mjs) | Code/tests verified; newcomer and native UI not verified |
-| Android access and return | Android access remains a separate Settings action; status is refreshed on focus and when the app returns active. | [use-guard-status.ts](../src/features/protection/use-guard-status.ts), [index.tsx](../src/app/%28controls%29/index.tsx) | Wiring verified; native Settings walk not verified in this PR |
+| Android access and return | Android access remains a separate Settings action; status is refreshed on focus and when the app returns active. | [use-protection-read.ts](../src/features/protection/use-protection-read.ts), [index.tsx](../src/app/%28controls%29/index.tsx) | Wiring verified; native Settings walk not verified in this PR |
 | Supported app availability | Only YouTube, Instagram, X and the four adapter-backed browsers are reported. Installed, disabled, absent, unknown, and native-unavailable are distinct. Known absent targets do not create an endless setup prompt. | [target-availability.ts](../src/features/protection/target-availability.ts), [ZenGuardModule.kt](../modules/zen-guard/android/src/main/java/com/maxmauroner/zenguard/ZenGuardModule.kt), [AndroidManifest.xml](../modules/zen-guard/android/src/main/AndroidManifest.xml), [release-readiness.test.mjs](../tests/release-readiness.test.mjs) | Code/tests verified; package-manager/device evidence not verified |
 | Overview and next action | Header and overview distinguish protection off, Android access needed, setup, partial readiness, active-for-ready-rules, no rules, and unavailable/unknown targets. Existing feed precedence is retained; Sites is offered when it is the remaining check. | [feed-status.ts](../src/features/protection/feed-status.ts), [overview-actions.ts](../src/features/protection/overview-actions.ts), [control-header.tsx](../src/components/ui/control-header.tsx), [index.tsx](../src/app/%28controls%29/index.tsx) | Code/tests verified; native visual hierarchy not verified |
 | Feed controls | Disabled/absent feeds remain explained; X Home and Videos retain independent signal readiness. An opener failure is shown in the drawer and does not mutate saved rules. | [feed-presentation.ts](../src/features/protection/feed-presentation.ts), [feed-controls-drawer.tsx](../src/components/ui/feed-controls-drawer.tsx), [x-readiness.ts](../src/features/protection/x-readiness.ts) | Code/tests verified; live third-party app behavior not verified |
@@ -146,7 +146,7 @@ test data needs manual migration or retention.
 - [x] Historical code-7 release: confirm the package in the built manifest is
       `com.lab4code.zenmode`. Code 7 replaced code 6 in the active Internal
       release; the Expo 57.0.23 artifact is audited in
-      `docs/evidence/android-release-candidate-0.1.5-vc7-20260916.md`. The
+      `git show 4e21e15:docs/evidence/android-release-candidate-0.1.5-vc7-20260916.md`. The
       displayed version remains `0.1.5`.
 - [x] Inspect the merged release manifest. Confirm the accessibility service is
       present and no unwanted debug, storage, overlay, or broad package-query
@@ -161,7 +161,7 @@ test data needs manual migration or retention.
 - [x] Backport the exact merged `react-native-screens` listener-lifetime fix
       and run bounded API-35 regression samples: 100/100 valid debug cold starts
       and 100/100 valid test-signed release-mode cold starts, with no Zen Mode
-      crash. See `docs/evidence/android-fabric-lifetime-backport-20260915.md`.
+      crash. See `git show 4e21e15:docs/evidence/android-fabric-lifetime-backport-20260915.md`.
       Remove the patch only after an Expo-supported dependency includes the fix
       and the documented clean-install/device checks pass without it.
 - [x] Verify the AAB signature and contents with the release toolchain. Keep the
@@ -178,7 +178,7 @@ test data needs manual migration or retention.
       remains reachable without an overlay or Home navigation. Repeat while the
       in-app settings lock is active, then disable the service from Accessibility
       settings. The signed-candidate automated path passed. See
-      `docs/evidence/android-release-candidate-0.1.5-20260916.md`. The debug
+      `git show 4e21e15:docs/evidence/android-release-candidate-0.1.5-20260916.md`. The debug
       harness can still be repeated on the dedicated `moodqa` task AVD:
 
       ```bash
@@ -211,12 +211,14 @@ test data needs manual migration or retention.
       launchable-app list used when choosing a rule. It also says screen contents,
       browser addresses, and installed-app inventory are not sent off this device.
       The owner must approve that wording and keep it aligned with the shipped behavior.
-- [x] Prepare the current Data safety evidence and category worksheet in
-      [play-data-safety.md](play-data-safety.md). The parent saved **No required
-      collection or sharing** using the documented local-processing and
-      explicit external/user-initiated-sharing distinction.
-- [x] Finalize the owner-approved [privacy policy](../PRIVACY.md) and align the
-      in-app privacy screen. The parent saved the public GitHub URL in Console.
+- [ ] Prepare the current Data safety evidence and category worksheet in
+      [play-data-safety.md](play-data-safety.md). The saved Console answer,
+      **No required collection or sharing**, predates the problem report. Update
+      it before a release build with the report screen reaches testers.
+- [ ] Finalize the owner-approved [privacy policy](../PRIVACY.md) and align the
+      in-app privacy screen. The app links to the lab4code.com policy page,
+      which must match `PRIVACY.md`. Console still has the old GitHub URL;
+      replace it with the lab4code.com URL.
       The historical code-6 and code-7 Expo 57.0.23
       artifacts both package `Italy` and are recorded in their respective
       candidate evidence. Current Play-installed candidate testing remains the owner's

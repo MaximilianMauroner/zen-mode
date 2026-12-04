@@ -21,8 +21,8 @@ Set these values in the release operator's secret manager or ephemeral shell:
   checks this fingerprint for every task graph that produces a release
   artifact, even when the documented wrapper is bypassed.
 
-Optionally set `BUNDLETOOL_JAR` to an absolute path to an official bundletool
-JAR. When present, the workflow also checks the bundle manifest package and
+Set `ANDROID_BUNDLETOOL_JAR` to an absolute path to an official bundletool
+JAR. Artifact verification requires it to check the bundle manifest package and
 version code. Never commit these environment values or paste secret-bearing
 terminal output into an issue.
 
@@ -97,11 +97,11 @@ the fail-closed local build. Secret values remain exclusively in approved
 secret storage.
 
 The first verified 0.1.5/code-5 artifacts and device evidence are recorded in
-`docs/evidence/android-release-candidate-0.1.5-20260916.md`. The corrected
+`git show 4e21e15:docs/evidence/android-release-candidate-0.1.5-20260916.md`. The corrected
 Italy-wording code-6 artifacts and their source/build audit are recorded in
-`docs/evidence/android-release-candidate-0.1.5-vc6-20260916.md`. The built and
+`git show 4e21e15:docs/evidence/android-release-candidate-0.1.5-vc6-20260916.md`. The built and
 audited code-7 Expo 57.0.23 replacement is recorded in
-`docs/evidence/android-release-candidate-0.1.5-vc7-20260916.md` and is now the
+`git show 4e21e15:docs/evidence/android-release-candidate-0.1.5-vc7-20260916.md` and is now the
 active one-person Internal release. Exact Play-installed candidate testing and
 Play App Signing correlation remain owner tasks; no production release exists.
 

@@ -2,7 +2,7 @@
 <!--
   The native mirror of src/theme/palette.json. The blocked screen and the Expo
   dashboard have to look like one product, so these values are not free to
-  drift: PaletteParityTest fails the build when a name here disagrees with the
+  drift: tests/palette-parity.test.mjs fails when a name here disagrees with the
   JSON, or when the JSON gains a token this file is missing.
 -->
 <resources>
@@ -13,7 +13,7 @@
   <color name="zen_line2">#33453A</color>
   <color name="zen_copy">#EDF5EF</color>
   <color name="zen_muted">#8FA396</color>
-  <color name="zen_faint">#67796D</color>
+  <color name="zen_faint">#7E9281</color>
   <color name="zen_accent">#A7E782</color>
   <color name="zen_accent_bg">#16261A</color>
   <color name="zen_accent_line">#3A5C34</color>

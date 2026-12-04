@@ -1,6 +1,6 @@
 # Zen Mode privacy policy
 
-Effective date: November 15, 2026
+Effective date: December 4, 2026
 
 Zen Mode is provided by Maximilian Mauroner (Lab4Code), Italy. This policy
 explains how the Android app processes information. Questions or privacy
@@ -30,7 +30,12 @@ the following information locally:
 - foreground-app events and app identifiers to apply user-selected whole-app
   limits;
 - the list of launchable apps, including package names and labels, while the
-  user chooses an app for a rule; and
+  user chooses an app for a rule;
+- if the user grants optional Android Notification access, information about
+  the media playing in YouTube and other enforced apps, to support Watch 1
+  video and to pause or stop playback when Zen Mode exits an app. Android can
+  share all notifications with Zen Mode, but Zen Mode uses only media playback
+  information and does not save or send it; and
 - the rules and local state described below.
 
 Zen Mode does not take screenshots, record typing, inspect browser page
@@ -42,12 +47,18 @@ inventory are not sent to Lab4Code or another server.
 
 Zen Mode stores the following in Android app-private storage:
 
-- feed, app-limit, timed-visit, rolling-window, and website rules;
+- feed, app-limit, timed-visit, rolling-window, earned-time, intent-question,
+  and website rules;
 - selected app package names and user-added blocked hostnames;
 - consent, setup, protection, observation, browser-readiness, and settings-lock
   state;
-- daily and rolling usage totals, timed-visit end times, and rolling timestamp
-  slices; and
+- Accessibility service status, such as when the service was last enabled,
+  disabled, or running;
+- display choices such as the end screen and the remaining-time countdown;
+- daily and rolling usage totals, earned-time balances, feed usage and lockout
+  timing, stop/continue counts, visit end times, downtime between visits, and
+  rolling timestamp slices;
+- intervention counts by category, with the last action and its time; and
 - privacy-reduced detection summaries such as timestamps, counters, fixed
   surface/reason values, and observed-signal flags.
 
@@ -103,7 +114,7 @@ storage, or uninstalls the app. More specific behavior is:
   and are capped by the app; removing a rolling rule removes its saved slices;
 - removing a timed-visit rule removes its saved visit-end time;
 - removing a daily-limit rule does not currently remove that app's saved usage
-  field, although it no longer enforces without a rule; and
+  field, although it no longer enforces without a rule;
 - detection summaries and other settings remain until overwritten, app storage
   is cleared, or the app is uninstalled; and
 - diagnostic recordings remain until the user deletes them, starts a new
@@ -121,7 +132,8 @@ behavior can still depend on Android and the device manufacturer.
 
 Users can leave consent unchecked, pause protection, change or remove rules
 subject to an active settings lock, disable the Accessibility service at any
-time in Android Settings, clear app storage, or uninstall Zen Mode. Disabling
+time in Android Settings, revoke Notification access in Android Settings, clear
+app storage, or uninstall Zen Mode. Disabling
 the Accessibility service stops accessibility processing and enforcement while
 saved local rules remain until deleted.
 

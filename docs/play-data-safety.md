@@ -36,7 +36,7 @@ evidence remains pending.
 - Android backup is disabled. Clearing app storage or uninstalling normally
   deletes the app-private records; manufacturer-controlled device transfer can
   vary.
-- Selecting the privacy-policy link opens the public policy on GitHub. Selecting
+- Selecting the privacy-policy link opens the public policy on lab4code.com. Selecting
   the browser-readiness check opens `https://example.com` in an external
   browser. Those are user-directed external navigations; the external handler,
   not a Zen Mode backend, makes the resulting request. The latter carries no
@@ -44,6 +44,10 @@ evidence remains pending.
 - Apart from the problem report, the release source has no app-owned API
   client, analytics, or telemetry uploader. Launching YouTube, Instagram, or X
   hands control to the selected third-party app without uploading guard data.
+- Optional Android Notification access lets the app read YouTube media
+  sessions for Watch 1 video and pause or stop playback when it exits an
+  enforced app. Android can share all notifications with the app. The app uses
+  only active media sessions, keeps them in memory, and does not send them.
 - The merged release manifest currently contains `INTERNET`,
   `ACCESS_NETWORK_STATE`, `VIBRATE`, `USE_BIOMETRIC`, and `USE_FINGERPRINT`
   through the Expo/framework dependency set. It does not contain AD_ID,

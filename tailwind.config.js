@@ -1,7 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 // Colors live in src/theme/palette.json so Tailwind classes and runtime props
-// (icon colors, refresh tints) never drift apart. Type roles and their use are
-// documented in docs/DESIGN.md.
+// (icon colors, refresh tints) never drift apart.
 module.exports = {
   content: ['./src/**/*.{js,jsx,ts,tsx}'],
   presets: [require('nativewind/preset')],

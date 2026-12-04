@@ -46,6 +46,7 @@ Zen Mode stores the following in Android app-private storage:
 - selected app package names and user-added blocked hostnames;
 - consent, setup, protection, observation, browser-readiness, and settings-lock
   state;
+- display choices such as the end screen and the remaining-time countdown;
 - daily and rolling usage totals, timed-visit end times, and rolling timestamp
   slices; and
 - privacy-reduced detection summaries such as timestamps, counters, fixed

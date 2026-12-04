@@ -11,7 +11,7 @@ not establish completed device journeys.
 | Z4 | Pick an owned launchable app. Set daily, rolling-window and timed-visit rules separately. Reach each short boundary and verify remaining time, action and reset. | app-limits-state, app-rule-presentation; native policy tests | Restore rules and disposable usage state. |
 | Z5 | Configure settings lock. Try changes that loosen feeds, sites and app rules while locked. Lock prevents them; permitted stricter changes remain available. | lock-policy, lock; lock-policy tests | End owned lock by documented duration. |
 | Z6 | Open overview and stats after owned visits. Inspect readiness, actions, usage and time presentation; UI must match native observed state. | overview-actions, stats-screen-model; corresponding tests | Dispose test profile. |
-| Z7 | Inspect privacy/consent and feedback flow without sending an external message. Consent version and generated issue fields match current app. | privacy/policy, feedback; consent and github-feedback tests | Dismiss draft. |
+| Z7 | Inspect privacy/consent and feedback flow without sending an external message. Consent version and generated issue fields match current app. | privacy/policy, feedback; consent-version-sync, reports and report-sharing tests | Dismiss draft. |
 
 All enforcement rows require bounded device observation in a run-owned profile.
 An installed SDK alone does not prove a matching native build, enabled service

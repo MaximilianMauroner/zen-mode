@@ -6,7 +6,7 @@ description: Audit Zen Mode focus-rule setup and Android enforcement on an owned
 # Verify Zen Mode
 
 Use this skill only for an explicit Android device audit request.
-For ordinary code changes, follow [code validation](../../../AGENTS.md#validation).
+For ordinary code changes, follow [AGENTS.md](../../../AGENTS.md).
 
 Use an owned Android emulator or test device.
 Read AGENTS.md, README.md, SDK 57 docs and [features.md](features.md).

@@ -18,10 +18,10 @@ Historical code-7 evidence below does not identify today's installed Play build.
 | Historical verified artifact | The dated code-7 AAB evidence below refers to the `0.1.5` artifact that was independently matched, replaced code 6 in Internal release 1, and reported Active, available to internal testers, and Not reviewed at 08:54 UTC on 2026-09-16 on track `4700894893507986209`. No production release exists. |
 | Protection target | Android only. Web checks the interface; iOS does not provide protection. |
 | Accessibility service | The native module declares `BIND_ACCESSIBILITY_SERVICE`, can retrieve window content, and receives window/content, click, and scroll events. The service is marked `isAccessibilityTool=false`. |
-| Supported feed surfaces | YouTube Shorts; Instagram Reels, Home, Explore, and Direct Messages for setup/provenance; X Home and video viewer. X support is for the Android app package, not the browser. |
+| Supported feed surfaces | YouTube Shorts and Home (Home is off by default); Instagram Reels, Home, Explore, and Direct Messages for setup/provenance; X Home and video viewer. X support is for the Android app package, not the browser. |
 | Supported browser probes | Chrome, Samsung Internet, Opera, and Firefox have package-specific address-bar adapters. Each remains unverified until its current stable normal/private modes pass on-device checks. |
-| Website rules | The adult-site switch is off by default. A small bundled hostname catalog and up to 100 user-added domains are matched locally. Visited addresses are not persisted. This is reactive accessibility enforcement, not network filtering. |
-| Other app rules | Launchable Android apps can receive daily, timed-visit, or rolling-window rules. Foreground package events are used to charge configured app rules. |
+| Website rules | The adult-site switch is on by default. A small bundled hostname catalog and up to 100 user-added domains are matched locally. Visited addresses are not persisted. This is reactive accessibility enforcement, not network filtering. |
+| Other app rules | Launchable Android apps can receive daily, timed-visit, rolling-window, or earned-time rules. Foreground package events are used to charge configured app rules. |
 | Package visibility | The module queries only YouTube, Instagram, X, Chrome, Samsung Internet, Opera, Firefox, launcher activities, and exact Android Settings intents used to preserve the Accessibility escape path. Settings handlers are exempted only when Android identifies them as system or updated-system apps. `app.json` blocks unrelated storage and overlay permissions. Verify the merged release manifest. |
 | Listing decisions | Free, Productivity, support@lab4code.com, repository website, no ads/AD_ID, no account requirement, target ages 13–15/16–17/18+, IARC PEGI 3 / ESRB Everyone. Console operator reports these plus the listing text, icon, and public policy URL saved as a draft. |
 | Public policy identity | Maximilian Mauroner (Lab4Code), Italy, support@lab4code.com; explicitly approved for publication. No street address is published. |
@@ -211,10 +211,10 @@ test data needs manual migration or retention.
       launchable-app list used when choosing a rule. It also says screen contents,
       browser addresses, and installed-app inventory are not sent off this device.
       The owner must approve that wording and keep it aligned with the shipped behavior.
-- [x] Prepare the current Data safety evidence and category worksheet in
-      [play-data-safety.md](play-data-safety.md). The parent saved **No required
-      collection or sharing** using the documented local-processing and
-      explicit external/user-initiated-sharing distinction.
+- [ ] Prepare the current Data safety evidence and category worksheet in
+      [play-data-safety.md](play-data-safety.md). The saved Console answer,
+      **No required collection or sharing**, predates the problem report. Update
+      it before a release build with the report screen reaches testers.
 - [x] Finalize the owner-approved [privacy policy](../PRIVACY.md) and align the
       in-app privacy screen. The parent saved the public GitHub URL in Console.
       The historical code-6 and code-7 Expo 57.0.23

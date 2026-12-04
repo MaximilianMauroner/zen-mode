@@ -43,6 +43,22 @@ test('every stored guard preference is disclosed in PRIVACY.md', () => {
   }
 });
 
+const ACCESS_DISCLOSED_BY = {
+  'android.permission.BIND_ACCESSIBILITY_SERVICE': 'Accessibility service',
+  'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE': 'Notification access',
+};
+
+test('every Android access the guard can be granted is disclosed in PRIVACY.md', () => {
+  const manifest = read('modules/zen-guard/android/src/main/AndroidManifest.xml');
+  const accesses = [...manifest.matchAll(/android:permission="([^"]+)"/g)].map(([, permission]) => permission);
+  assert.ok(accesses.length >= 2, 'Expected the guard service permissions.');
+  for (const access of accesses) {
+    const phrase = ACCESS_DISCLOSED_BY[access];
+    assert.ok(phrase, `Describe what ${access} lets Zen Mode read in PRIVACY.md, then map it here.`);
+    assert.ok(policy.includes(phrase), `PRIVACY.md must say "${phrase}" to disclose ${access}.`);
+  }
+});
+
 test('a PRIVACY.md claim that reports leave the device "only" one way names every way they leave', () => {
   const screen = read('src/app/report.tsx');
   const paths = [

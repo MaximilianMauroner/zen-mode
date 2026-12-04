@@ -59,8 +59,11 @@ errors, and uncertain writes are not retried. A reservation result is returned
 only after GitHub confirms persistence. No filesystem, cache, or artifact is an
 authoritative ledger. There is no SSH persistence or legacy fallback.
 
-Hosted releases use five fresh GitHub-hosted runners:
+Hosted releases use six fresh GitHub-hosted runners:
 
+- `changes` has read-only repository access and only the GitHub token. It asks
+  the ledger whether this SHA was already attempted. Every other job runs only
+  when it was not.
 - `checks` has read-only repository access, no user secrets, and no Play key file.
   It installs dependencies and runs app tests, release tests, lint, typecheck, and
   web export at the exact source SHA. It verifies the selected stable EAS version

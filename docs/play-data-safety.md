@@ -44,6 +44,10 @@ evidence remains pending.
 - Apart from the problem report, the release source has no app-owned API
   client, analytics, or telemetry uploader. Launching YouTube, Instagram, or X
   hands control to the selected third-party app without uploading guard data.
+- Optional Android Notification access lets the app read YouTube media
+  sessions for Watch 1 video and pause or stop playback when it exits an
+  enforced app. Android can share all notifications with the app. The app uses
+  only active media sessions, keeps them in memory, and does not send them.
 - The merged release manifest currently contains `INTERNET`,
   `ACCESS_NETWORK_STATE`, `VIBRATE`, `USE_BIOMETRIC`, and `USE_FINGERPRINT`
   through the Expo/framework dependency set. It does not contain AD_ID,

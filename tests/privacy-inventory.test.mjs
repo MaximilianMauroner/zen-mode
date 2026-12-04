@@ -46,14 +46,19 @@ const STORE_DISCLOSED_BY = {
 };
 
 test('every guard preferences file is disclosed in PRIVACY.md', () => {
-  const sources = readdirSync(new URL(`../${NATIVE_SOURCE}`, import.meta.url))
+  const sources = Object.fromEntries(readdirSync(new URL(`../${NATIVE_SOURCE}`, import.meta.url))
     .filter((file) => file.endsWith('.kt'))
-    .map((file) => read(`${NATIVE_SOURCE}/${file}`))
-    .filter((source) => source.includes('getSharedPreferences('));
-  const files = new Set(sources.flatMap((source) => [
-    ...source.matchAll(/FILE_NAME = "([^"]+)"/g),
-    ...source.matchAll(/getSharedPreferences\(\s*"([^"]+)"/g),
-  ].map(([, file]) => file)));
+    .map((file) => [file.slice(0, -3), read(`${NATIVE_SOURCE}/${file}`)]));
+  const constant = (owner, name) => sources[owner]?.match(new RegExp(`const val ${name} = "([^"]+)"`))?.[1];
+  const files = new Set(Object.entries(sources).flatMap(([owner, source]) =>
+    [...source.matchAll(/getSharedPreferences\(\s*([^,)]+)/g)].map(([, argument]) => {
+      const name = argument.trim();
+      const [, literal] = name.match(/^"([^"]+)"$/) ?? [];
+      const [, qualifier, constantName] = name.match(/^(?:(\w+)\.)?([A-Z_]+)$/) ?? [];
+      const file = literal ?? (constantName && constant(qualifier ?? owner, constantName));
+      assert.ok(file, `${owner}.kt opens preferences with ${name}. Use a string literal or a const val so this inventory can read the file name.`);
+      return file;
+    })));
   assert.ok(files.size >= 10, 'Expected the guard preferences files.');
   const undisclosed = [...files].filter((file) => !STORE_DISCLOSED_BY[file]);
   assert.deepEqual(

@@ -6,6 +6,11 @@ const ORDERING_TIMERS = '/^(setTimeout|requestAnimationFrame|requestIdleCallback
 const ORDERING_TIMER_MESSAGE =
   'Do not use a timer, frame, or microtask to order work. Wait for the mounted node, the committed state, or the result of the operation.';
 
+const NATIVE_BOUNDARY_MESSAGE =
+  'Call the Android module only through src/features/protection/native.ts. Type-only imports from modules/zen-guard are fine.';
+const LAYER_MESSAGE =
+  'Routes live in src/app, reusable UI in src/components, and app logic in src/features. Logic must not import UI, and UI must not import routes.';
+
 module.exports = defineConfig([
   expoConfig,
   {
@@ -21,6 +26,38 @@ module.exports = defineConfig([
         { selector: `CallExpression[callee.computed=false][callee.property.name=${ORDERING_TIMERS}]`, message: ORDERING_TIMER_MESSAGE },
         { selector: `CallExpression[callee.computed=true][callee.property.value=${ORDERING_TIMERS}]`, message: ORDERING_TIMER_MESSAGE },
       ],
+    },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/features/protection/native.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', {
+        patterns: [{ group: ['**/modules/zen-guard/**'], allowTypeImports: true, message: NATIVE_BOUNDARY_MESSAGE }],
+        paths: [
+          { name: 'expo', importNames: ['requireNativeModule', 'requireOptionalNativeModule'], message: NATIVE_BOUNDARY_MESSAGE },
+          { name: 'react-native', importNames: ['NativeModules', 'TurboModuleRegistry'], message: NATIVE_BOUNDARY_MESSAGE },
+        ],
+      }],
+    },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/features/feedback/reports.ts'],
+    rules: {
+      'no-restricted-globals': ['error', { name: 'fetch', message: 'Only src/features/feedback/reports.ts may send data. PRIVACY.md and the Play Data safety answers depend on that.' }],
+    },
+  },
+  {
+    files: ['src/components/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{ group: ['@/app', '@/app/*'], message: LAYER_MESSAGE }] }],
+    },
+  },
+  {
+    files: ['src/features/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{ group: ['@/app', '@/app/*', '@/components', '@/components/*'], message: LAYER_MESSAGE }] }],
     },
   },
 ]);

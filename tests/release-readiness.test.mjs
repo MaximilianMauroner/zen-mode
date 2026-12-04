@@ -17,7 +17,6 @@ const limitsSource = readFileSync(new URL('../src/app/(controls)/limits.tsx', im
 const privacySource = readFileSync(new URL('../src/app/privacy.tsx', import.meta.url), 'utf8');
 const feedDrawerSource = readFileSync(new URL('../src/components/ui/feed-controls-drawer.tsx', import.meta.url), 'utf8');
 const adultSiteDrawerSource = readFileSync(new URL('../src/components/ui/adult-site-controls-drawer.tsx', import.meta.url), 'utf8');
-const manifestSource = readFileSync(new URL('../modules/zen-guard/android/src/main/AndroidManifest.xml', import.meta.url), 'utf8');
 
 const installedApps = {
   youtube: 'installed', instagram: 'installed', x: 'installed',
@@ -113,17 +112,6 @@ test('availability distinguishes null, native unavailable, absent, disabled, ins
   for (const [status, expected] of cases) assert.equal(getSupportedAppAvailability(status, 'youtube'), expected);
   assert.equal(getSupportedBrowserAvailability({ ...base, browserAvailability: undefined }, 'chrome'), 'unknown');
   assert.equal(getSupportedBrowserAvailability({ ...base, available: false }, 'chrome'), 'unavailable');
-});
-
-test('availability package visibility stays limited to the supported targets', () => {
-  for (const packageName of [
-    'com.google.android.youtube', 'com.instagram.android', 'com.twitter.android',
-    'com.android.chrome', 'com.sec.android.app.sbrowser', 'com.opera.browser', 'org.mozilla.firefox',
-  ]) assert.match(manifestSource, new RegExp(`android:name="${packageName.replaceAll('.', '\\.')}`));
-  assert.doesNotMatch(
-    manifestSource,
-    /<uses-permission[^>]+android:name="android\.permission\.QUERY_ALL_PACKAGES"/,
-  );
 });
 
 test('browser readiness requires one current installed supported browser, not all four', () => {

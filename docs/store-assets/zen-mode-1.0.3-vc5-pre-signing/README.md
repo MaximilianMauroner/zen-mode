@@ -75,7 +75,7 @@ the following hashes preserve the reviewed test provenance:
   verified the native stores, observed Clock beneath the Zen overlay on the
   first launch, and retained the overlay across a transient SystemUI window.
   No current product failure was reproduced, so production behavior was not
-  changed. See `docs/evidence/android-clock-timed-visit-and-settings-20260915.log`.
+  changed. See `git show 4e21e15:docs/evidence/android-clock-timed-visit-and-settings-20260915.log`.
 - `reviewer-03-settings-escape-disable.mp4` (71.034 s, 1080 x 2400, H.264)
   continuously records `Granted`/`Running`, navigation into Android
   Accessibility settings, the user-visible disable confirmation, disablement,
@@ -83,7 +83,7 @@ the following hashes preserve the reviewed test provenance:
   `fe0489250bbf2f25c5e9958f2007874248ae52439d1d70426aac976e950957de`.
 
 The automated device evidence in
-`docs/evidence/android-settings-escape-vc5-20260915.log` separately exercises
+`git show 4e21e15:docs/evidence/android-settings-escape-vc5-20260915.log` separately exercises
 the real timed-visit accessibility overlay and its transition to Settings.
 The final reviewer video still requires one coherent recording from the exact
 production-signed candidate, including a visible successful ordinary-app

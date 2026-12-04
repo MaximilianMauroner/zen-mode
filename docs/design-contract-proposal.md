@@ -2,7 +2,7 @@
 
 Status: **proposed, pending phone and expanded-width captures and owner approval**.
 Source baseline: `ce6d39b`, with the route/state inventory in
-[`design-audit.md`](design-audit.md). This contract describes the existing dark
+`git show 4e21e15:docs/design-audit.md`. This contract describes the existing dark
 identity and a small shared foundation. It does not approve a full migration.
 Refresh Setup and Feeds against PRs #43–#45 after their heads land.
 
@@ -61,7 +61,7 @@ become unreachable. Web checks layout only; Android checks TalkBack order,
 48 dp targets, keyboard, safe areas, system Back, and reduced motion.
 
 Before approving this contract or migrating Setup/Feeds, capture the matrix in
-`design-audit.md`, choose the Feeds direction from comparable captures, and
+`git show 4e21e15:docs/design-audit.md`, choose the Feeds direction from comparable captures, and
 record any changed token or navigation decision here. PR #43 owns setup
 completion; #44 owns Shorts result; #45 owns weakening consent. Their policy,
 service, observation, and settings-lock semantics remain outside #31.

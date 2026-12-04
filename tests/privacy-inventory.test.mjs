@@ -6,7 +6,6 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 const policy = read('PRIVACY.md').replace(/\s+/g, ' ');
 const preferences = read('modules/zen-guard/android/src/main/java/com/maxmauroner/zenguard/ZenGuardPreferences.kt');
 
-// Each stored guard preference maps to the PRIVACY.md phrase that discloses it.
 const DISCLOSED_BY = {
   end_screen: 'display choices',
   show_remaining_time: 'display choices',
@@ -41,5 +40,19 @@ test('every stored guard preference is disclosed in PRIVACY.md', () => {
   );
   for (const [key, phrase] of Object.entries(DISCLOSED_BY)) {
     assert.ok(policy.includes(phrase), `PRIVACY.md must still say "${phrase}" to disclose ${key}.`);
+  }
+});
+
+test('a PRIVACY.md claim that reports leave the device "only" one way names every way they leave', () => {
+  const screen = read('src/app/report.tsx');
+  const paths = [
+    [/\bsendReport\b/, /Send report/],
+    [/shareDiagnostics\(\s*formatReport/, /share/i],
+  ].filter(([code]) => code.test(screen));
+  const claims = policy.split(/(?<=\.)\s/).filter((sentence) => /\breports?\b|\bideas?\b/i.test(sentence) && /leaves? the device only/i.test(sentence));
+  for (const claim of claims) {
+    for (const [, phrase] of paths) {
+      assert.match(claim, phrase, `"${claim}" omits a way reports leave the device. Name every path in src/app/report.tsx, or drop "only".`);
+    }
   }
 });

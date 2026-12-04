@@ -215,8 +215,10 @@ test data needs manual migration or retention.
       [play-data-safety.md](play-data-safety.md). The saved Console answer,
       **No required collection or sharing**, predates the problem report. Update
       it before a release build with the report screen reaches testers.
-- [x] Finalize the owner-approved [privacy policy](../PRIVACY.md) and align the
-      in-app privacy screen. The parent saved the public GitHub URL in Console.
+- [ ] Finalize the owner-approved [privacy policy](../PRIVACY.md) and align the
+      in-app privacy screen. The app links to the lab4code.com policy page,
+      which must match `PRIVACY.md`. Console still has the old GitHub URL;
+      replace it with the lab4code.com URL.
       The historical code-6 and code-7 Expo 57.0.23
       artifacts both package `Italy` and are recorded in their respective
       candidate evidence. Current Play-installed candidate testing remains the owner's

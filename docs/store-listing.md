@@ -13,7 +13,7 @@ as a draft; this file does not record a rollout.
 | Support email | `support@lab4code.com` |
 | Developer | `Maximilian Mauroner (Lab4Code)`, Italy; personal Play developer `6468274858330069554`; no street address is published here. |
 | Website | `https://github.com/MaximilianMauroner/zen-mode` |
-| Privacy policy | `https://github.com/MaximilianMauroner/zen-mode/blob/privacy-policy/PRIVACY.md` |
+| Privacy policy | `https://lab4code.com/projects/zen-mode/privacy/` |
 | Category and price | `Productivity`; free |
 | Target ages | `13–15`, `16–17`, and `18+`; explicitly approved |
 | Content ratings | IARC `PEGI 3` / `ESRB Everyone`, saved in Console |

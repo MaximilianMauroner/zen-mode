@@ -36,7 +36,7 @@ evidence remains pending.
 - Android backup is disabled. Clearing app storage or uninstalling normally
   deletes the app-private records; manufacturer-controlled device transfer can
   vary.
-- Selecting the privacy-policy link opens the public policy on GitHub. Selecting
+- Selecting the privacy-policy link opens the public policy on lab4code.com. Selecting
   the browser-readiness check opens `https://example.com` in an external
   browser. Those are user-directed external navigations; the external handler,
   not a Zen Mode backend, makes the resulting request. The latter carries no

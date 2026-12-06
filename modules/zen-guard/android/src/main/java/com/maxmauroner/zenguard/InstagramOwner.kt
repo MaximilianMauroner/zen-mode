@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.ArrayDeque
+import org.json.JSONObject
 
 internal enum class InstagramPause { COVERED, DEPARTED }
 
@@ -147,7 +148,7 @@ internal class InstagramOwner(
     val nodes = snapshotNodeSignals(root)
     val detection = InstagramDetector.detect(nodes)
     runCatching {
-      if (Diagnostics.isRecording(service)) Diagnostics.record(service, "instagram", org.json.JSONObject()
+      if (Diagnostics.isRecording(service)) Diagnostics.record(service, "instagram", JSONObject()
         .put("surface", detection.surface.name).put("reason", detection.reason)
         .put("observationMode", preferences.instagramObservationMode).put("exploreBlocked", preferences.instagramExploreBlocked))
     }
@@ -208,6 +209,7 @@ internal class InstagramOwner(
     }
 
     val reelPagerVisible = hasReelPager(nodes)
+    val reelPagerScrolled = event != null && isReelPagerScroll(event, nodes, reelPagerVisible)
     val dmThreadClicked = event != null && isDmThreadClick(event, nodes)
     val guardInput = InstagramGuardInput(
       surface = detection.surface,
@@ -216,15 +218,21 @@ internal class InstagramOwner(
       dmThreadClicked = dmThreadClicked,
       dmThreadVisible = isDmThreadVisible(nodes),
       reelPagerVisible = reelPagerVisible,
-      reelPagerScrolled = event != null && isReelPagerScroll(event, nodes, reelPagerVisible),
+      reelPagerScrolled = reelPagerScrolled,
+      reelPagerRange = event?.takeIf { reelPagerScrolled && it.fromIndex >= 0 && it.toIndex >= it.fromIndex }
+        ?.let { it.fromIndex..it.toIndex },
     )
     val action = policy.next(guardInput, preferences.instagramSettings())
     observedReelsPager = guardInput.isForeground && detection.surface == InstagramSurface.REELS_VIEWER && reelPagerVisible
     runCatching {
-      if (Diagnostics.isRecording(service)) Diagnostics.record(service, "instagram_action", org.json.JSONObject()
+      if (Diagnostics.isRecording(service)) Diagnostics.record(service, "instagram_action", JSONObject()
         .put("action", if (action is InstagramGuardAction.ShowBlocker) "show_blocker" else "none")
-        .put("reason", (action as? InstagramGuardAction.ShowBlocker)?.reason?.name ?: org.json.JSONObject.NULL)
-        .put("surface", detection.surface.name))
+        .put("reason", (action as? InstagramGuardAction.ShowBlocker)?.reason?.name ?: JSONObject.NULL)
+        .put("surface", detection.surface.name)
+        .put("pagerVisible", reelPagerVisible).put("pagerScrolled", reelPagerScrolled)
+        .put("fromIndex", event?.fromIndex ?: -1).put("toIndex", event?.toIndex ?: -1)
+        .put("scrollY", event?.scrollY ?: -1).put("itemCount", event?.itemCount ?: -1)
+        .put("eventType", event?.eventType ?: JSONObject.NULL))
     }
     debugTrace?.record(
       event = event,

@@ -50,6 +50,7 @@ internal data class InstagramGuardInput(
   val dmThreadVisible: Boolean = false,
   val reelPagerVisible: Boolean = false,
   val reelPagerScrolled: Boolean = false,
+  val reelPagerRange: IntRange? = null,
 )
 
 /** Pure policy engine. Android views and accessibility actions stay outside this class. */
@@ -62,6 +63,7 @@ internal class InstagramGuardStateMachine(
   private var dmThreadLostAt: Long? = null
   private var reelsAllowedFromDm = false
   private var dmReelOpenedAt: Long? = null
+  private var sharedReelPage: Int? = null
   private var reelsWindowUntil: Long? = null
 
   private var homeElapsedMs = 0L
@@ -139,6 +141,7 @@ internal class InstagramGuardStateMachine(
     blockedSurface = null
     reelsAllowedFromDm = true
     dmReelOpenedAt = null
+    sharedReelPage = null
     reelsWindowUntil = saturatingTimestampAdd(nowMs, settings.reelsWindowMs)
     return true
   }
@@ -271,6 +274,7 @@ internal class InstagramGuardStateMachine(
     resetHomeSession()
     reelsAllowedFromDm = false
     dmReelOpenedAt = null
+    sharedReelPage = null
     reelsWindowUntil = null
 
     if (input.dmThreadVisible) {
@@ -324,6 +328,19 @@ internal class InstagramGuardStateMachine(
     }
 
     if (!input.reelPagerScrolled) return InstagramGuardAction.None
+    val range = input.reelPagerRange
+    if (range != null) {
+      val sharedPage = sharedReelPage
+      if (sharedPage == null) {
+        if (range.first == range.last) sharedReelPage = range.first
+        return InstagramGuardAction.None
+      }
+      return if (sharedPage in range) {
+        InstagramGuardAction.None
+      } else {
+        block(InstagramBlockReason.REELS_SWIPE, saturatingTimestampAdd(input.nowMs, settings.waitMs))
+      }
+    }
     val openedAt = dmReelOpenedAt
     return if (openedAt != null && input.nowMs >= openedAt && elapsedMsSince(input.nowMs, openedAt) <= reelEntryScrollGraceMs) {
       // ViewPager can emit a scroll while it settles on the first Reel. Give that automatic
@@ -435,6 +452,7 @@ internal class InstagramGuardStateMachine(
     dmThreadLostAt = null
     reelsAllowedFromDm = false
     dmReelOpenedAt = null
+    sharedReelPage = null
     reelsWindowUntil = null
   }
 

@@ -425,6 +425,55 @@ class InstagramGuardStateMachineTest {
   }
 
   @Test
+  fun lateSettleScrollOnSharedReelDoesNotBlock() {
+    val state = openReelFromDm()
+
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 2_100, from = 0, to = 0), settings))
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 3_400, from = 0, to = 0), settings))
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 9_000, from = 0, to = 1), settings))
+  }
+
+  @Test
+  fun settlingOnNextReelBlocksAsSwipe() {
+    val state = openReelFromDm()
+    state.next(pagerScroll(nowMs = 2_100, from = 0, to = 0), settings)
+
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 5_000, from = 0, to = 1), settings))
+    assertEquals(
+      InstagramGuardAction.ShowBlocker(InstagramBlockReason.REELS_SWIPE, 35_100),
+      state.next(pagerScroll(nowMs = 5_100, from = 1, to = 1), settings),
+    )
+  }
+
+  @Test
+  fun partialRangeBeforeSettledPageDoesNotBlock() {
+    val state = openReelFromDm()
+
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 3_000, from = 0, to = 1), settings))
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 3_100, from = 1, to = 1), settings))
+    assertEquals(
+      InstagramGuardAction.ShowBlocker(InstagramBlockReason.REELS_SWIPE, 36_000),
+      state.next(pagerScroll(nowMs = 6_000, from = 2, to = 2), settings),
+    )
+  }
+
+  private fun openReelFromDm(): InstagramGuardStateMachine = InstagramGuardStateMachine().also { state ->
+    state.next(InstagramSurface.DIRECT_MESSAGES, false, 1_000, settings, dmThreadClicked = true)
+    assertEquals(
+      InstagramGuardAction.None,
+      state.next(InstagramSurface.REELS_VIEWER, false, 2_000, settings, reelPagerVisible = true),
+    )
+  }
+
+  private fun pagerScroll(nowMs: Long, from: Int, to: Int) = InstagramGuardInput(
+    surface = InstagramSurface.REELS_VIEWER,
+    nowMs = nowMs,
+    reelPagerVisible = true,
+    reelPagerScrolled = true,
+    reelPagerRange = from..to,
+  )
+
+  @Test
   fun directReelsEntryBlocks() {
     val state = InstagramGuardStateMachine()
     assertEquals(

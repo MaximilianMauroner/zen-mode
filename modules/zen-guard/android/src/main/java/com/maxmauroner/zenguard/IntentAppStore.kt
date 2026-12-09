@@ -21,23 +21,27 @@ internal data class IntentRule(val sessionMinutes: Int, val cooldownMinutes: Int
  */
 internal class IntentAppStore(private val context: Context) {
   private val preferences = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
+  private val storedIntents = StoredJsonObject(preferences, KEY_INTENTS, "timed visits")
+  private val storedLastEnds = StoredJsonObject(preferences, KEY_LAST_ENDS, "visit ends")
 
   /** Package name to its intent rule. Entries in the old shape are skipped. */
-  fun intents(): Map<String, IntentRule> {
-    val raw = JSONObject(preferences.getString(KEY_INTENTS, "{}") ?: "{}")
-    return raw.keys().asSequence().mapNotNull { packageName ->
+  fun enforcedIntents(): Map<String, IntentRule> = storedIntents.readOrNull()?.let(::parseIntents).orEmpty()
+
+  fun intentsOrThrow(): Map<String, IntentRule> = parseIntents(storedIntents.read())
+
+  private fun parseIntents(raw: JSONObject): Map<String, IntentRule> =
+    raw.keys().asSequence().mapNotNull { packageName ->
       val entry = raw.optJSONObject(packageName) ?: return@mapNotNull null
       val session = entry.optInt(KEY_SESSION, 0)
       val cooldown = entry.optInt(KEY_COOLDOWN, -1)
       if (session !in 1..MAX_SESSION_MINUTES || cooldown !in 0..MAX_COOLDOWN_MINUTES) return@mapNotNull null
       packageName to IntentRule(session, cooldown)
     }.toMap()
-  }
 
   fun setIntent(packageName: String, sessionMinutes: Int, cooldownMinutes: Int) {
     require(sessionMinutes in 1..MAX_SESSION_MINUTES) { "A visit must be between 1 and $MAX_SESSION_MINUTES minutes" }
     require(cooldownMinutes in 0..MAX_COOLDOWN_MINUTES) { "Downtime must be between 0 and $MAX_COOLDOWN_MINUTES minutes" }
-    val raw = JSONObject(preferences.getString(KEY_INTENTS, "{}") ?: "{}")
+    val raw = storedIntents.read()
     raw.put(packageName, JSONObject().put(KEY_SESSION, sessionMinutes).put(KEY_COOLDOWN, cooldownMinutes))
     check(preferences.edit().putString(KEY_INTENTS, raw.toString()).commit()) { "Could not save the timed visit" }
     AppLimitStore(context).clearPendingGuidedVisit(packageName)
@@ -45,7 +49,7 @@ internal class IntentAppStore(private val context: Context) {
 
   fun removeIntent(packageName: String) {
     AppLimitStore(context).clearPendingGuidedVisit(packageName)
-    val raw = JSONObject(preferences.getString(KEY_INTENTS, "{}") ?: "{}")
+    val raw = storedIntents.read()
     if (raw.remove(packageName) == null) return
     preferences.edit().putString(KEY_INTENTS, raw.toString()).apply()
     val ends = lastEnds().toMutableMap()
@@ -59,14 +63,14 @@ internal class IntentAppStore(private val context: Context) {
 
   /** Milliseconds until [packageName] can be asked for again, or zero. */
   fun cooldownRemainingMs(packageName: String, nowWallMs: Long): Long {
-    val cooldownMs = (intents()[packageName]?.cooldownMinutes ?: return 0) * 60_000L
+    val cooldownMs = (enforcedIntents()[packageName]?.cooldownMinutes ?: return 0) * 60_000L
     if (cooldownMs <= 0L) return 0L
     val lastEnd = lastEnds()[packageName] ?: return 0L
     return (lastEnd + cooldownMs - nowWallMs).coerceAtLeast(0L)
   }
 
   private fun lastEnds(): Map<String, Long> {
-    val raw = JSONObject(preferences.getString(KEY_LAST_ENDS, "{}") ?: "{}")
+    val raw = storedLastEnds.readOrNull() ?: return emptyMap()
     return raw.keys().asSequence().associateWith { raw.optLong(it, 0L) }.filterValues { it > 0L }
   }
 

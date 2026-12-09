@@ -17,30 +17,34 @@ internal data class RollingRule(val allowanceMinutes: Int, val windowMinutes: In
  */
 internal class RollingLimitStore(context: Context) {
   private val preferences = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
+  private val storedRules = StoredJsonObject(preferences, KEY_RULES, "rolling limits")
+  private val storedUsage = StoredJsonObject(preferences, KEY_USAGE, "rolling usage")
 
   /** Package name to its rolling rule. Malformed entries are skipped. */
-  fun rules(): Map<String, RollingRule> {
-    val raw = JSONObject(preferences.getString(KEY_RULES, "{}") ?: "{}")
-    return raw.keys().asSequence().mapNotNull { packageName ->
+  fun enforcedRules(): Map<String, RollingRule> = storedRules.readOrNull()?.let(::parseRules).orEmpty()
+
+  fun rulesOrThrow(): Map<String, RollingRule> = parseRules(storedRules.read())
+
+  private fun parseRules(raw: JSONObject): Map<String, RollingRule> =
+    raw.keys().asSequence().mapNotNull { packageName ->
       val entry = raw.optJSONObject(packageName) ?: return@mapNotNull null
       val allowance = entry.optInt(KEY_ALLOWANCE, 0)
       val window = entry.optInt(KEY_WINDOW, 0)
       if (!isValidRule(allowance, window)) return@mapNotNull null
       packageName to RollingRule(allowance, window)
     }.toMap()
-  }
 
   fun setRule(packageName: String, allowanceMinutes: Int, windowMinutes: Int) {
     require(isValidRule(allowanceMinutes, windowMinutes)) {
       "A rolling rule needs 1 to $MAX_ALLOWANCE_MINUTES minutes inside 15 to $MAX_WINDOW_MINUTES minutes, allowance within window"
     }
-    val raw = JSONObject(preferences.getString(KEY_RULES, "{}") ?: "{}")
+    val raw = storedRules.read()
     raw.put(packageName, JSONObject().put(KEY_ALLOWANCE, allowanceMinutes).put(KEY_WINDOW, windowMinutes))
     preferences.edit().putString(KEY_RULES, raw.toString()).apply()
   }
 
   fun removeRule(packageName: String) {
-    val raw = JSONObject(preferences.getString(KEY_RULES, "{}") ?: "{}")
+    val raw = storedRules.read()
     if (raw.remove(packageName) == null && !usageRaw().has(packageName)) return
     preferences.edit().putString(KEY_RULES, raw.toString()).apply()
     val usage = usageRaw()
@@ -58,18 +62,18 @@ internal class RollingLimitStore(context: Context) {
 
   /** Milliseconds [packageName] has used inside its own window. */
   fun usedMs(packageName: String, nowWallMs: Long): Long {
-    val rule = rules()[packageName] ?: return 0L
+    val rule = enforcedRules()[packageName] ?: return 0L
     return RollingWindow.usedMs(readEvents(packageName), rule.windowMinutes * 60_000L, nowWallMs)
   }
 
   /** True once [packageName] has spent its allowance inside its window. */
   fun isOver(packageName: String, nowWallMs: Long): Boolean {
-    val rule = rules()[packageName] ?: return false
+    val rule = enforcedRules()[packageName] ?: return false
     return usedMs(packageName, nowWallMs) >= rule.allowanceMinutes * 60_000L
   }
 
   fun availableAgainAt(packageName: String, nowWallMs: Long): Long? {
-    val rule = rules()[packageName] ?: return null
+    val rule = enforcedRules()[packageName] ?: return null
     return RollingWindow.availableAgainAt(
       readEvents(packageName), rule.allowanceMinutes * 60_000L, rule.windowMinutes * 60_000L, nowWallMs,
     )
@@ -80,7 +84,7 @@ internal class RollingLimitStore(context: Context) {
       windowMinutes in MIN_WINDOW_MINUTES..MAX_WINDOW_MINUTES &&
       allowanceMinutes <= windowMinutes
 
-  private fun usageRaw(): JSONObject = JSONObject(preferences.getString(KEY_USAGE, "{}") ?: "{}")
+  private fun usageRaw(): JSONObject = storedUsage.readOrNull() ?: JSONObject()
 
   private fun readEvents(packageName: String): List<RollingEvent> {
     val entries = usageRaw().optJSONArray(packageName) ?: return emptyList()

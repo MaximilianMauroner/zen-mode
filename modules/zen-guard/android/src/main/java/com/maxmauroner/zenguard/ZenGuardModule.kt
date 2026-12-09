@@ -197,7 +197,7 @@ class ZenGuardModule : Module() {
       val context = requireNotNull(appContext.reactContext)
       val store = AppLimitStore(context)
       val usage = store.usageToday(System.currentTimeMillis())
-      store.limits().map { (packageName, minutes) ->
+      store.limitsOrThrow().map { (packageName, minutes) ->
         mapOf(
           "packageName" to packageName,
           "label" to labelFor(context.packageManager, packageName),
@@ -229,7 +229,7 @@ class ZenGuardModule : Module() {
     AsyncFunction("getIntentApps") {
       val context = requireNotNull(appContext.reactContext)
       val store = IntentAppStore(context)
-      store.intents().map { (packageName, rule) ->
+      store.intentsOrThrow().map { (packageName, rule) ->
         mapOf(
           "packageName" to packageName,
           "label" to labelFor(context.packageManager, packageName),
@@ -255,7 +255,7 @@ class ZenGuardModule : Module() {
       val context = requireNotNull(appContext.reactContext)
       val store = RollingLimitStore(context)
       val nowMs = System.currentTimeMillis()
-      store.rules().map { (packageName, rule) ->
+      store.rulesOrThrow().map { (packageName, rule) ->
         mapOf(
           "packageName" to packageName,
           "label" to labelFor(context.packageManager, packageName),
@@ -281,7 +281,7 @@ class ZenGuardModule : Module() {
     AsyncFunction("getEarnRules") {
       val context = requireNotNull(appContext.reactContext)
       val store = EarnedTimeStore(context)
-      store.rules().map { (packageName, rule) ->
+      store.rulesOrThrow().map { (packageName, rule) ->
         mapOf(
           "packageName" to packageName,
           "label" to labelFor(context.packageManager, packageName),

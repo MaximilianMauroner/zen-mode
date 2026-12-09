@@ -826,6 +826,23 @@ class AppRuleTimerServiceTest {
     assertTrue(controller.get().privateField<InstagramOwner>("instagram").privateField<InstagramIntervention>("intervention").isShowing)
   }
 
+  @Test fun `a damaged app-rule store does not stop the service or the site guard`() {
+    blockExampleSite()
+    for ((file, key) in DAMAGEABLE_APP_RULE_KEYS) {
+      context.getSharedPreferences(file, Context.MODE_PRIVATE).edit().putString(key, "{\"broken\"").commit()
+      showAppWindows(APP)
+      windowEvent(APP)
+      advance(Duration.ofMillis(20))
+      val stopsBefore = count(EnforcementReason.BLOCKED_SITE)
+      showOverlayWindow(browserRoot(CHROME))
+      contentEvent(CHROME)
+      advance(Duration.ofMillis(20))
+      assertEquals("$file/$key", stopsBefore + 1L, count(EnforcementReason.BLOCKED_SITE))
+      siteButton(R.string.zen_guard_go_home)!!.performClick()
+      context.getSharedPreferences(file, Context.MODE_PRIVATE).edit().remove(key).commit()
+    }
+  }
+
   @Test fun `idle budget release applies suppressed Chrome and Firefox site rules`() {
     blockExampleSite()
     for (browser in listOf(CHROME, FIREFOX)) {
@@ -1844,6 +1861,16 @@ class AppRuleTimerServiceTest {
 
   private companion object {
     const val APP = "app.one"
+    val DAMAGEABLE_APP_RULE_KEYS = listOf(
+      "zen_guard_app_limits" to "limits",
+      "zen_guard_app_limits" to "usage",
+      "zen_guard_rolling_limits" to "rules",
+      "zen_guard_rolling_limits" to "usage",
+      "zen_guard_intent_apps" to "intents",
+      "zen_guard_intent_apps" to "last_ends",
+      "zen_guard_earned_time" to "rules",
+      "zen_guard_earned_time" to "balances",
+    )
     const val OTHER_APP = "app.two"
     const val INSTAGRAM = "com.instagram.android"
     const val CHROME = "com.android.chrome"

@@ -8,6 +8,7 @@ const status = {
   protectionEnabled: true,
   adultSiteEnabled: true,
   adultSiteCustomCount: 0,
+  adultSiteListUnreadable: false,
   browserSignalMask: 0,
   browserAvailability: { chrome: 'installed', samsungInternet: 'installed', opera: 'installed', firefox: 'installed' },
 };
@@ -31,6 +32,17 @@ test('enabled rules require an observed browser before claiming active blocking'
     statusLabel: 'Enable',
     tone: 'neutral',
   });
+});
+
+test('an unreadable site list asks for a reset instead of claiming ordinary blocking', () => {
+  const unreadable = { ...status, browserSignalMask: 15, adultSiteListUnreadable: true };
+  assert.deepEqual(getAdultSitePresentation(unreadable), {
+    detail: 'Your added sites cannot be read · every page is closed. Reset the list.',
+    statusLabel: 'Reset',
+    tone: 'danger',
+  });
+  assert.equal(getAdultSitePresentation({ ...unreadable, adultSiteEnabled: false }).statusLabel, 'Off');
+  assert.equal(getAdultSitePresentation({ ...unreadable, protectionEnabled: false }).statusLabel, 'Saved');
 });
 
 test('missing status stays unknown', () => {

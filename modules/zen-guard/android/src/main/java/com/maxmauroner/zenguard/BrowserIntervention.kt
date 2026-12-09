@@ -23,7 +23,7 @@ internal class BrowserIntervention(
   private val stats: InterventionStats,
   private val canEnforce: () -> Boolean,
 ) {
-  private class Session(val browserPackage: String)
+  private class Session(val browserPackage: String, val listUnreadable: Boolean)
 
   private val adultSiteStore = AdultSiteRuleStore(service)
   private val renderer = Renderer(service)
@@ -41,22 +41,26 @@ internal class BrowserIntervention(
     val root = observedRoot ?: browserRoot(browserPackage) ?: return
     if (root.packageName?.toString() != browserPackage) return
     val detection = BrowserUrlDetector.detect(browserPackage, browserAddressBars(root, browserPackage))
+    val customHosts = detection?.let { adultSiteStore.customHosts() }
+    val blocked = detection != null && customHosts != null && AdultSitePolicy.isBlocked(detection.host, customHosts)
     runCatching {
       if (Diagnostics.isRecording(service)) Diagnostics.record(service, "browser", org.json.JSONObject()
         .put("addressObserved", detection != null)
-        .put("blocked", detection != null && AdultSitePolicy.isBlocked(detection.host, adultSiteStore.customHosts())))
+        .put("blocked", blocked))
     }
     if (detection == null) return
     adultSiteStore.recordBrowserSignal(detection.browserMask)
-    if (!AdultSitePolicy.isBlocked(detection.host, adultSiteStore.customHosts())) {
+    if (!blocked) {
       if (active?.browserPackage == browserPackage) end()
       return
     }
-    if (active?.browserPackage == browserPackage) return
+    val listUnreadable = customHosts is CustomHosts.Unreadable
+    if (active?.browserPackage == browserPackage && active?.listUnreadable == listUnreadable) return
     end()
-    val session = Session(browserPackage)
+    val session = Session(browserPackage, listUnreadable)
     active = session
     val requested = renderer.show(
+      detail = if (listUnreadable) R.string.zen_guard_site_list_unreadable_detail else R.string.zen_guard_site_detail,
       onBack = { back(session) },
       onHome = { home(session) },
       onAttached = { attached(session) },
@@ -134,7 +138,7 @@ internal class BrowserIntervention(
 
     val isShowing: Boolean get() = root?.isAttachedToWindow == true
 
-    fun show(onBack: () -> Unit, onHome: () -> Unit, onAttached: () -> Unit): Boolean {
+    fun show(detail: Int, onBack: () -> Unit, onHome: () -> Unit, onAttached: () -> Unit): Boolean {
       hide()
 
       val accent = service.getColor(R.color.zen_accent)
@@ -196,7 +200,7 @@ internal class BrowserIntervention(
         gravity = Gravity.CENTER
       }, matchWrap(dp(12)))
       body.addView(styledTitle(service.getString(R.string.zen_guard_site_title), copy, accent), matchWrap(dp(8)))
-      body.addView(styledText(service.getString(R.string.zen_guard_site_detail), 15f, muted).apply {
+      body.addView(styledText(service.getString(detail), 15f, muted).apply {
         setLineSpacing(0f, 1.4f)
         gravity = Gravity.CENTER
         textAlignment = View.TEXT_ALIGNMENT_CENTER

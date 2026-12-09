@@ -57,6 +57,11 @@ internal object AdultSitePolicy {
   fun isBlocked(host: String, customHosts: Set<String>): Boolean =
     (AdultSiteCatalog.HOSTS + customHosts).any { rule -> host == rule || host.endsWith(".$rule") }
 
+  fun isBlocked(host: String, customHosts: CustomHosts): Boolean = when (customHosts) {
+    is CustomHosts.Readable -> isBlocked(host, customHosts.hosts)
+    CustomHosts.Unreadable -> true
+  }
+
   private fun parseUri(value: String): URI = try {
     URI(value)
   } catch (_: Exception) {

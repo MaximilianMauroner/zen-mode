@@ -59,7 +59,7 @@ jobs:
             ~/.gradle/caches/modules-2/files-2.1
             ~/.gradle/wrapper/dists
             ~/.m2/repository/org/robolectric
-          key: pr-gradle-v1-${{ runner.os }}-${{ runner.arch }}-java21-${{ hashFiles('pnpm-lock.yaml', 'modules/zen-guard/android/build.gradle', 'patches/**') }}
+          key: pr-gradle-v2-${{ runner.os }}-${{ runner.arch }}-java21-${{ hashFiles('pnpm-lock.yaml', 'modules/zen-guard/android/build.gradle', 'patches/**') }}
       - name: Install app dependencies
         run: pnpm install --frozen-lockfile
       - name: Install Android SDK 36

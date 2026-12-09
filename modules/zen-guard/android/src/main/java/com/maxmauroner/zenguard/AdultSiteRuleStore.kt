@@ -2,6 +2,12 @@ package com.maxmauroner.zenguard
 
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONException
+
+internal sealed interface CustomHosts {
+  data class Readable(val hosts: Set<String>) : CustomHosts
+  object Unreadable : CustomHosts
+}
 
 /** App-private website rules used directly by the service while JavaScript is not running. */
 internal class AdultSiteRuleStore(context: Context) {
@@ -11,7 +17,7 @@ internal class AdultSiteRuleStore(context: Context) {
     get() = try {
       preferences.getBoolean(KEY_ENABLED, false)
     } catch (_: ClassCastException) {
-      false
+      ENABLED_WHEN_UNREADABLE
     }
     set(value) = preferences.edit().putBoolean(KEY_ENABLED, value).apply()
 
@@ -31,9 +37,15 @@ internal class AdultSiteRuleStore(context: Context) {
     preferences.edit().putInt(KEY_BROWSER_SIGNAL_MASK, browserSignalMask or mask).apply()
   }
 
-  fun customHosts(): Set<String> = try {
-    val raw = JSONArray(preferences.getString(KEY_CUSTOM_HOSTS, "[]") ?: "[]")
-    buildSet {
+  fun customHosts(): CustomHosts {
+    val raw = try {
+      JSONArray(preferences.getString(KEY_CUSTOM_HOSTS, "[]") ?: "[]")
+    } catch (_: ClassCastException) {
+      return CustomHosts.Unreadable
+    } catch (_: JSONException) {
+      return CustomHosts.Unreadable
+    }
+    return CustomHosts.Readable(buildSet {
       for (index in 0 until raw.length()) {
         val value = raw.optString(index)
         try {
@@ -42,14 +54,12 @@ internal class AdultSiteRuleStore(context: Context) {
           // A corrupt or legacy entry cannot broaden enforcement.
         }
       }
-    }.take(AdultSitePolicy.MAX_CUSTOM_HOSTS).toSet()
-  } catch (_: Exception) {
-    emptySet()
+    }.take(AdultSitePolicy.MAX_CUSTOM_HOSTS).toSet())
   }
 
   fun add(input: String): String {
     val host = AdultSitePolicy.canonicalRule(input)
-    val current = customHosts()
+    val current = requireReadableHosts()
     if (host in current) return host
     require(current.size < AdultSitePolicy.MAX_CUSTOM_HOSTS) { "You can block up to 100 additional sites" }
     write(current + host)
@@ -57,7 +67,14 @@ internal class AdultSiteRuleStore(context: Context) {
   }
 
   fun remove(input: String) {
-    write(customHosts() - AdultSitePolicy.canonicalRule(input))
+    write(requireReadableHosts() - AdultSitePolicy.canonicalRule(input))
+  }
+
+  fun resetCustomHosts() = write(emptySet())
+
+  private fun requireReadableHosts(): Set<String> = when (val current = customHosts()) {
+    is CustomHosts.Readable -> current.hosts
+    CustomHosts.Unreadable -> error("The blocked sites list cannot be read. Reset it first.")
   }
 
   private fun write(hosts: Set<String>) {
@@ -67,6 +84,7 @@ internal class AdultSiteRuleStore(context: Context) {
   }
 
   companion object {
+    private const val ENABLED_WHEN_UNREADABLE = true
     private const val FILE_NAME = "zen_guard_adult_sites"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_CUSTOM_HOSTS = "custom_hosts"

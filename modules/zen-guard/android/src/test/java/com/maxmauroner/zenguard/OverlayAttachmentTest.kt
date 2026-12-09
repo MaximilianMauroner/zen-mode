@@ -256,6 +256,37 @@ class OverlayAttachmentTest {
     assertEquals(2L, count(EnforcementReason.BLOCKED_SITE))
   }
 
+  @Test fun `an unreadable site list closes every page and says why until it is reset`() {
+    damageSiteList()
+    visitSite(ALLOWED_HOST)
+    runLayoutPass()
+    assertTrue(siteBoundaryShows(R.string.zen_guard_site_list_unreadable_detail))
+    assertEquals(1L, count(EnforcementReason.BLOCKED_SITE))
+
+    AdultSiteRuleStore(context).resetCustomHosts()
+    visitSite(ALLOWED_HOST)
+    assertTrue(siteViews().isEmpty())
+  }
+
+  @Test fun `a site list that becomes unreadable replaces the ordinary boundary`() {
+    visitSite(BLOCKED_HOST)
+    runLayoutPass()
+    assertTrue(siteBoundaryShows(R.string.zen_guard_site_detail))
+
+    damageSiteList()
+    visitSite(BLOCKED_HOST)
+    runLayoutPass()
+    assertTrue(siteBoundaryShows(R.string.zen_guard_site_list_unreadable_detail))
+    assertEquals(1, siteViews().size)
+  }
+
+  @Test fun `an enabled flag of the wrong type keeps the site boundary`() {
+    sitePreferences().edit().putString("enabled", "false").commit()
+    visitSite(BLOCKED_HOST)
+    runLayoutPass()
+    assertEquals(1, siteViews().size)
+  }
+
   @Test fun `destroy and reconnect reject the old attachment and accept a fresh boundary`() {
     visitSite(BLOCKED_HOST)
     val lateAttach = pendingAttachment()
@@ -408,6 +439,18 @@ class OverlayAttachmentTest {
 
   private fun siteViews(): List<View> =
     Shadow.extract<ShadowWindowManagerImpl>(service.getSystemService(WindowManager::class.java)).views
+
+  private fun sitePreferences() = context.getSharedPreferences("zen_guard_adult_sites", Context.MODE_PRIVATE)
+
+  private fun damageSiteList() {
+    sitePreferences().edit().putString("custom_hosts", "[\"example.com\"").commit()
+  }
+
+  private fun siteBoundaryShows(text: Int): Boolean {
+    val matches = ArrayList<View>()
+    siteViews().single().findViewsWithText(matches, service.getString(text), View.FIND_VIEWS_WITH_TEXT)
+    return matches.isNotEmpty()
+  }
 
   private fun pressSiteHome() = pressSiteButton(R.string.zen_guard_go_home)
 

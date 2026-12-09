@@ -45,6 +45,7 @@ class ZenGuardModule extends NativeModule<{}> {
       instagramLastDetectionReason: '',
       adultSiteEnabled: false,
       adultSiteCustomCount: 0,
+      adultSiteListUnreadable: false,
       browserSignalMask: 0,
       appAvailability: { youtube: 'unavailable', instagram: 'unavailable', x: 'unavailable' },
       browserAvailability: { chrome: 'unavailable', samsungInternet: 'unavailable', opera: 'unavailable', firefox: 'unavailable' },
@@ -78,11 +79,12 @@ class ZenGuardModule extends NativeModule<{}> {
   async setObservationMode() {}
   async setInstagramObservationMode() {}
   async setInstagramSettings() {}
-  async getAdultSiteSettings() { return { available: false, enabled: false, customHosts: [], browserSignalMask: 0 }; }
+  async getAdultSiteSettings() { return { available: false, enabled: false, customHosts: [], customHostsUnreadable: false, browserSignalMask: 0 }; }
   async setAdultSiteBlockingEnabled() {}
   async enableDefaultAdultSiteBlocking() {}
   async addBlockedDomain(input: string) { return input; }
   async removeBlockedDomain() {}
+  async resetBlockedDomains() {}
   async openBrowserCheck() {}
 }
 

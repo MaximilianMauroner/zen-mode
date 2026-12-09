@@ -98,5 +98,6 @@
   <string name="zen_guard_site_eyebrow">THIS SITE IS CLOSED</string>
   <string name="zen_guard_site_title">Not this\none.</string>
   <string name="zen_guard_site_detail">Zen Mode closed this page. Go back, or go home.</string>
+  <string name="zen_guard_site_list_unreadable_detail">Zen Mode cannot read your list of blocked sites, so it closes every page. Open Zen Mode and reset the list in Sites.</string>
   <string name="zen_guard_site_go_back">Go back</string>
 </resources>

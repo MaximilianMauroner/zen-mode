@@ -17,6 +17,7 @@ class ZenGuardModule : Module() {
       val context = requireNotNull(appContext.reactContext)
       val preferences = ZenGuardPreferences(context)
       val adultSites = AdultSiteRuleStore(context)
+      val customHosts = adultSites.customHosts()
       val homeFeedStatus = HomeFeedStatusStore(context)
       val access = AccessibilityAccess.read(context)
       val packageManager = context.packageManager
@@ -69,7 +70,8 @@ class ZenGuardModule : Module() {
         "instagramSignalMask" to preferences.instagramSignalMask,
         "instagramLastDetectionReason" to preferences.instagramLastDetectionReason,
         "adultSiteEnabled" to adultSites.enabled,
-        "adultSiteCustomCount" to adultSites.customHosts().size,
+        "adultSiteCustomCount" to ((customHosts as? CustomHosts.Readable)?.hosts?.size ?: 0),
+        "adultSiteListUnreadable" to (customHosts is CustomHosts.Unreadable),
         "browserSignalMask" to adultSites.browserSignalMask,
         "appAvailability" to mapOf(
           "youtube" to packageAvailability(packageManager, YOUTUBE_PACKAGE),
@@ -131,10 +133,12 @@ class ZenGuardModule : Module() {
 
     AsyncFunction("getAdultSiteSettings") {
       val store = AdultSiteRuleStore(requireNotNull(appContext.reactContext))
+      val customHosts = store.customHosts()
       mapOf(
         "available" to true,
         "enabled" to store.enabled,
-        "customHosts" to store.customHosts().sorted(),
+        "customHosts" to (customHosts as? CustomHosts.Readable)?.hosts.orEmpty().sorted(),
+        "customHostsUnreadable" to (customHosts is CustomHosts.Unreadable),
         "browserSignalMask" to store.browserSignalMask,
       )
     }
@@ -153,6 +157,10 @@ class ZenGuardModule : Module() {
 
     AsyncFunction("removeBlockedDomain") { host: String ->
       AdultSiteRuleStore(requireNotNull(appContext.reactContext)).remove(host)
+    }
+
+    AsyncFunction("resetBlockedDomains") {
+      AdultSiteRuleStore(requireNotNull(appContext.reactContext)).resetCustomHosts()
     }
 
     AsyncFunction("openBrowserCheck") {

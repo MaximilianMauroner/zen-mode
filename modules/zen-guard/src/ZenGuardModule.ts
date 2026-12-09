@@ -47,6 +47,8 @@ export type ZenGuardStatus = {
   instagramLastDetectionReason: string;
   adultSiteEnabled: boolean;
   adultSiteCustomCount: number;
+  /** The stored list of added sites cannot be read. Every page is closed until the user resets it. */
+  adultSiteListUnreadable: boolean;
   browserSignalMask: number;
   /** Optional for compatibility with an older installed native module; missing is unknown. */
   appAvailability?: SupportedAppAvailability;
@@ -69,6 +71,8 @@ export type AdultSiteSettings = {
   available: boolean;
   enabled: boolean;
   customHosts: string[];
+  /** The stored list cannot be read. `customHosts` is empty and only a reset can change it. */
+  customHostsUnreadable: boolean;
   browserSignalMask: number;
 };
 
@@ -151,6 +155,7 @@ declare class ZenGuardModule extends NativeModule<{}> {
   enableDefaultAdultSiteBlocking(): Promise<void>;
   addBlockedDomain(input: string): Promise<string>;
   removeBlockedDomain(host: string): Promise<void>;
+  resetBlockedDomains(): Promise<void>;
   openBrowserCheck(): Promise<void>;
 }
 

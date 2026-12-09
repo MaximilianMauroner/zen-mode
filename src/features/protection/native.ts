@@ -65,4 +65,5 @@ export const addBlockedDomain = (input: string) =>
     throw new Error(getAddDomainErrorMessage(cause));
   });
 export const removeBlockedDomain = (host: string) => ZenGuardModule.removeBlockedDomain(host);
+export const resetBlockedDomains = () => ZenGuardModule.resetBlockedDomains();
 export const openBrowserCheck = () => ZenGuardModule.openBrowserCheck();

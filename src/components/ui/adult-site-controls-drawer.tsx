@@ -4,10 +4,10 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
 
-import { PrimaryButton, SecondaryButton } from '@/components/ui/button';
+import { DangerButton, PrimaryButton, SecondaryButton } from '@/components/ui/button';
 import { SectionLabel } from '@/components/ui/card';
 import { GuardNotes } from '@/components/ui/guard-notes';
-import { SheetHeader } from '@/components/ui/screen';
+import { ErrorNote, SheetHeader } from '@/components/ui/screen';
 import { authorizeWeakening } from '@/features/protection/authorize-weakening';
 import { actionFailure, IDLE_ACTION, isReading, readValue, RUNNING_ACTION, type ActionState } from '@/features/protection/control-state';
 import { createProtectionRead, type ReadResult } from '@/features/protection/protection-reads';
@@ -18,6 +18,7 @@ import {
   getAdultSiteSettings,
   openBrowserCheck,
   removeBlockedDomain,
+  resetBlockedDomains,
   setAdultSiteBlockingEnabled,
   type AdultSiteSettings,
 } from '@/features/protection/native';
@@ -91,8 +92,15 @@ export function AdultSiteControlsDrawer({ visible, onClose }: Props) {
     await removeBlockedDomain(host);
   }, 'That site could not be removed.');
 
+  const reset = () => run(async () => {
+    if (!await authorizeWeakening(true, 'reset your blocked sites', gate.request)) return;
+    if (!(await getAdultSiteSettings()).customHostsUnreadable) throw new Error('The site rule changed. Review it and try again.');
+    await resetBlockedDomains();
+  }, 'The list could not be reset.');
+
   const close = () => { if (!inFlight.current) onClose(); };
   const disabled = busy || loading || !settings?.available;
+  const listDisabled = disabled || settings.customHostsUnreadable;
 
   return (
     <Modal
@@ -165,7 +173,7 @@ export function AdultSiteControlsDrawer({ visible, onClose }: Props) {
                 autoCapitalize="none"
                 autoCorrect={false}
                 className="min-h-[48px] flex-1 rounded-2xl border border-line2 bg-night px-4 text-body text-copy"
-                editable={!disabled}
+                editable={!listDisabled}
                 keyboardType="url"
                 onChangeText={setInput}
                 onSubmitEditing={add}
@@ -177,16 +185,21 @@ export function AdultSiteControlsDrawer({ visible, onClose }: Props) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Add blocked domain"
-                accessibilityState={{ disabled: disabled || !input.trim() }}
-                className={`min-h-[48px] min-w-[48px] items-center justify-center rounded-2xl bg-accent px-5 ${disabled || !input.trim() ? 'opacity-40' : 'active:opacity-80'}`}
-                disabled={disabled || !input.trim()}
+                accessibilityState={{ disabled: listDisabled || !input.trim() }}
+                className={`min-h-[48px] min-w-[48px] items-center justify-center rounded-2xl bg-accent px-5 ${listDisabled || !input.trim() ? 'opacity-40' : 'active:opacity-80'}`}
+                disabled={listDisabled || !input.trim()}
                 onPress={add}>
                 <Text className="text-item font-bold text-onAccent">Add</Text>
               </Pressable>
             </View>
             <Text className="mt-2 text-caption text-muted">A domain includes all of its subdomains. Visited addresses are never saved.</Text>
 
-            {settings?.customHosts.length ? (
+            {settings?.customHostsUnreadable ? (
+              <View className="mt-3">
+                <ErrorNote message="Zen Mode cannot read the sites you added, so it closes every page in your browsers. Reset the list, then add your sites again." />
+                <DangerButton className="mt-3" title="Reset blocked sites" disabled={disabled} onPress={reset} />
+              </View>
+            ) : settings?.customHosts.length ? (
               <View className="mt-3 overflow-hidden rounded-3xl border border-line bg-panel2 px-4">
                 {settings.customHosts.map((host, index) => (
                   <View key={host} className={`min-h-14 flex-row items-center ${index ? 'border-t border-line' : ''}`}>

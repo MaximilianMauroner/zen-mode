@@ -43,7 +43,7 @@ class GuidedAppRulesTest {
 
     caps.removePendingGuidedCaps()
 
-    assertEquals(mapOf(otherApp to 60), caps.limits())
+    assertEquals(mapOf(otherApp to 60), caps.enforcedLimits())
     assertFalse(caps.hasPendingGuidedVisit(app))
   }
 }

@@ -17,24 +17,28 @@ internal data class EarnRule(val habitPackage: String, val habitMinutes: Int, va
  */
 internal class EarnedTimeStore(context: Context) {
   private val preferences = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
+  private val storedRules = StoredJsonObject(preferences, KEY_RULES, "earned-time rules")
+  private val storedBalances = StoredJsonObject(preferences, KEY_BALANCES, "earned time")
 
   /** Guarded package name to its rule. Malformed entries are skipped. */
-  fun rules(): Map<String, EarnRule> {
-    val raw = read(KEY_RULES)
-    return raw.keys().asSequence().mapNotNull { packageName ->
+  fun enforcedRules(): Map<String, EarnRule> = storedRules.readOrNull()?.let(::parseRules).orEmpty()
+
+  fun rulesOrThrow(): Map<String, EarnRule> = parseRules(storedRules.read())
+
+  private fun parseRules(raw: JSONObject): Map<String, EarnRule> =
+    raw.keys().asSequence().mapNotNull { packageName ->
       val entry = raw.optJSONObject(packageName) ?: return@mapNotNull null
       val rule = EarnRule(entry.optString(KEY_HABIT), entry.optInt(KEY_HABIT_MINUTES), entry.optInt(KEY_REWARD_MINUTES))
       if (!isValidRule(packageName, rule)) return@mapNotNull null
       packageName to rule
     }.toMap()
-  }
 
   /** Saving over an existing rule keeps the time already earned. */
   fun setRule(packageName: String, rule: EarnRule) {
     require(isValidRule(packageName, rule)) {
       "An earned-time rule needs a different habit app and 1 to $MAX_MINUTES minutes for each side"
     }
-    val raw = read(KEY_RULES)
+    val raw = storedRules.read()
     raw.put(
       packageName,
       JSONObject().put(KEY_HABIT, rule.habitPackage).put(KEY_HABIT_MINUTES, rule.habitMinutes).put(KEY_REWARD_MINUTES, rule.rewardMinutes),
@@ -43,8 +47,8 @@ internal class EarnedTimeStore(context: Context) {
   }
 
   fun removeRule(packageName: String) {
-    val rules = read(KEY_RULES)
-    val balances = read(KEY_BALANCES)
+    val rules = storedRules.read()
+    val balances = balances()
     val hadRule = rules.remove(packageName) != null
     val hadBalance = balances.remove(packageName) != null
     if (!hadRule && !hadBalance) return
@@ -55,9 +59,9 @@ internal class EarnedTimeStore(context: Context) {
   /** Credits every guarded app whose habit is [packageName], and spends from [packageName] when it is guarded. */
   fun addUsage(packageName: String, durationMs: Long) {
     if (durationMs <= 0L) return
-    val balances = read(KEY_BALANCES)
+    val balances = balances()
     var changed = false
-    rules().forEach { (guarded, rule) ->
+    enforcedRules().forEach { (guarded, rule) ->
       val delta = when (packageName) {
         rule.habitPackage -> durationMs * rule.rewardMinutes / rule.habitMinutes
         guarded -> -durationMs
@@ -70,7 +74,7 @@ internal class EarnedTimeStore(context: Context) {
   }
 
   /** Earned milliseconds [packageName] can still spend. */
-  fun balanceMs(packageName: String): Long = read(KEY_BALANCES).optLong(packageName, 0L).coerceAtLeast(0L)
+  fun balanceMs(packageName: String): Long = balances().optLong(packageName, 0L).coerceAtLeast(0L)
 
   private fun isValidRule(packageName: String, rule: EarnRule): Boolean =
     rule.habitPackage.isNotBlank() &&
@@ -78,7 +82,7 @@ internal class EarnedTimeStore(context: Context) {
       rule.habitMinutes in 1..MAX_MINUTES &&
       rule.rewardMinutes in 1..MAX_MINUTES
 
-  private fun read(key: String) = JSONObject(preferences.getString(key, "{}") ?: "{}")
+  private fun balances(): JSONObject = storedBalances.readOrNull() ?: JSONObject()
 
   private fun write(key: String, value: JSONObject) {
     preferences.edit().putString(key, value.toString()).apply()

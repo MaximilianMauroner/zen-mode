@@ -140,10 +140,10 @@ internal class WholeAppOwner(
     val pending = usageTracker.pendingUsageMs(packageName, nowElapsedMs) ?: return visitRemaining
     val nowWallMs = appRuleWallClock()
     val dailyRemaining = appLimits.leftTodayMs(packageName, nowWallMs)
-    val rollingRemaining = rollingLimits.rules()[packageName]?.let { rule ->
+    val rollingRemaining = rollingLimits.enforcedRules()[packageName]?.let { rule ->
       rule.allowanceMinutes * 60_000L - rollingLimits.usedMs(packageName, nowWallMs)
     }
-    val earnedRemaining = earnedTime.rules()[packageName]?.takeIf {
+    val earnedRemaining = earnedTime.enforcedRules()[packageName]?.takeIf {
       service.packageManager.getLaunchIntentForPackage(it.habitPackage) != null
     }?.let { earnedTime.balanceMs(packageName) }
     return listOfNotNull(
@@ -158,10 +158,10 @@ internal class WholeAppOwner(
     if (!::appLimits.isInitialized || !::rollingLimits.isInitialized) return
     if (::appRuleSafety.isInitialized && appRuleSafety.isExempt(attribution.packageName)) return
     val nowWallMs = appRuleWallClock()
-    if (appLimits.limits().containsKey(attribution.packageName)) {
+    if (appLimits.enforcedLimits().containsKey(attribution.packageName)) {
       appLimits.addUsage(attribution.packageName, attribution.durationMs, nowWallMs)
     }
-    if (rollingLimits.rules().containsKey(attribution.packageName)) {
+    if (rollingLimits.enforcedRules().containsKey(attribution.packageName)) {
       rollingLimits.addUsage(attribution.packageName, attribution.durationMs, nowWallMs)
     }
     earnedTime.addUsage(attribution.packageName, attribution.durationMs)
@@ -176,10 +176,10 @@ internal class WholeAppOwner(
     val rollingAt = rollingLimits.availableAgainAt(packageName, wallNow)
     runCatching {
       if (Diagnostics.isRecording(service)) Diagnostics.record(service, "app_rules", org.json.JSONObject()
-        .put("dailyRule", appLimits.limits().containsKey(packageName)).put("dailyBlocked", dailyAt != null)
-        .put("rollingRule", rollingLimits.rules().containsKey(packageName)).put("rollingBlocked", rollingAt != null)
-        .put("timedVisitRule", intentStore.intents().containsKey(packageName))
-        .put("earnedTimeRule", earnedTime.rules().containsKey(packageName)))
+        .put("dailyRule", appLimits.enforcedLimits().containsKey(packageName)).put("dailyBlocked", dailyAt != null)
+        .put("rollingRule", rollingLimits.enforcedRules().containsKey(packageName)).put("rollingBlocked", rollingAt != null)
+        .put("timedVisitRule", intentStore.enforcedIntents().containsKey(packageName))
+        .put("earnedTimeRule", earnedTime.enforcedRules().containsKey(packageName)))
     }
     if (dailyAt == null) stats.reset(EnforcementReason.APP_LIMIT)
     if (rollingAt == null) stats.reset(EnforcementReason.ROLLING_LIMIT)
@@ -189,7 +189,7 @@ internal class WholeAppOwner(
     endExpiredIntentSession(packageName)
     val budgetAt = maxOf(dailyAt ?: wallNow, rollingAt ?: wallNow)
     val visitRemainingMs = intentSessions.remainingMs(packageName, SystemClock.elapsedRealtime())
-    val visitCooldownMs = (intentStore.intents()[packageName]?.cooldownMinutes ?: 0) * 60_000L
+    val visitCooldownMs = (intentStore.enforcedIntents()[packageName]?.cooldownMinutes ?: 0) * 60_000L
     val upcomingCooldownMs = if (visitRemainingMs > 0L && visitCooldownMs > 0L && budgetAt - wallNow >= visitRemainingMs) {
       visitRemainingMs + visitCooldownMs
     } else {
@@ -252,7 +252,7 @@ internal class WholeAppOwner(
    * launched leaves no way to earn, so the rule is not enforced until that app returns.
    */
   private fun enforceEarnedTime(packageName: String): Boolean {
-    val rule = earnedTime.rules()[packageName]
+    val rule = earnedTime.enforcedRules()[packageName]
     val habitLaunch = rule?.let { service.packageManager.getLaunchIntentForPackage(it.habitPackage) }
     if (rule == null || habitLaunch == null || earnedTime.balanceMs(packageName) > 0L) {
       stats.reset(EnforcementReason.EARNED_TIME)
@@ -369,7 +369,7 @@ internal class WholeAppOwner(
       return
     }
     if (timedEndPackage == packageName && appRuleOverlay.requestedPackage() == packageName) return
-    val rule = intentStore.intents()[packageName]
+    val rule = intentStore.enforcedIntents()[packageName]
     if (rule == null) {
       releaseAppRuleOverlay(packageName)
       return
@@ -442,7 +442,7 @@ internal class WholeAppOwner(
     if (enforceAppLimits(packageName)) return
     val wallNow = appRuleWallClock()
     if (intentStore.cooldownRemainingMs(packageName, wallNow) > 0L) return
-    val rule = intentStore.intents()[packageName] ?: return
+    val rule = intentStore.enforcedIntents()[packageName] ?: return
     val longest = visitChoices(rule.sessionMinutes, appLimits.minutesLeftToday(packageName, wallNow)).lastOrNull() ?: return
     if (appWindow == null) {
       if (!canEnforce() || !isScreenInteractive) return

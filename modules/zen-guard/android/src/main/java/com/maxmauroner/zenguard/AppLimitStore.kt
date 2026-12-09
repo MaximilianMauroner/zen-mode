@@ -16,15 +16,19 @@ import java.util.TimeZone
  */
 internal class AppLimitStore(context: Context) {
   private val preferences = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
+  private val storedLimits = StoredJsonObject(preferences, KEY_LIMITS, "daily limits")
+  private val storedUsage = StoredJsonObject(preferences, KEY_USAGE, "daily usage")
 
   /** Package name to daily budget in minutes. */
-  fun limits(): Map<String, Int> {
-    val raw = JSONObject(preferences.getString(KEY_LIMITS, "{}") ?: "{}")
-    return raw.keys().asSequence().associateWith { raw.optInt(it, 0) }.filterValues { it > 0 }
-  }
+  fun enforcedLimits(): Map<String, Int> = storedLimits.readOrNull()?.let(::parseLimits).orEmpty()
+
+  fun limitsOrThrow(): Map<String, Int> = parseLimits(storedLimits.read())
+
+  private fun parseLimits(raw: JSONObject): Map<String, Int> =
+    raw.keys().asSequence().associateWith { raw.optInt(it, 0) }.filterValues { it > 0 }
 
   fun setLimit(packageName: String, minutes: Int, guidedVisitPending: Boolean = false) {
-    val update = editLimits(limits() + (packageName to minutes))
+    val update = editLimits(limitsOrThrow() + (packageName to minutes))
     if (guidedVisitPending) {
       check(update.putBoolean(guidedVisitKey(packageName), true).commit()) { "Could not save the daily cap" }
     } else {
@@ -33,11 +37,11 @@ internal class AppLimitStore(context: Context) {
   }
 
   fun removeLimit(packageName: String) {
-    editLimits(limits() - packageName).remove(guidedVisitKey(packageName)).apply()
+    editLimits(limitsOrThrow() - packageName).remove(guidedVisitKey(packageName)).apply()
   }
 
   fun removePendingGuidedCaps() {
-    val current = limits()
+    val current = limitsOrThrow()
     val pending = current.keys.filter(::hasPendingGuidedVisit)
     if (pending.isEmpty()) return
     val update = editLimits(current - pending)
@@ -54,7 +58,7 @@ internal class AppLimitStore(context: Context) {
   /** Milliseconds each limited app has spent in the foreground today. */
   fun usageToday(nowMs: Long): Map<String, Long> {
     if (preferences.getInt(KEY_USAGE_DAY, -1) != dayOf(nowMs)) return emptyMap()
-    val raw = JSONObject(preferences.getString(KEY_USAGE, "{}") ?: "{}")
+    val raw = storedUsage.readOrNull() ?: return emptyMap()
     return raw.keys().asSequence().associateWith { raw.optLong(it, 0L) }
   }
 
@@ -74,14 +78,14 @@ internal class AppLimitStore(context: Context) {
 
   /** True once [packageName] has used up its budget for today. */
   fun isOverBudget(packageName: String, nowMs: Long): Boolean {
-    val budgetMinutes = limits()[packageName] ?: return false
+    val budgetMinutes = enforcedLimits()[packageName] ?: return false
     val used = usageToday(nowMs)[packageName] ?: 0L
     return used >= budgetMinutes * 60_000L
   }
 
   /** Time left in today's budget, or null when [packageName] has no budget. */
   fun leftTodayMs(packageName: String, nowMs: Long): Long? {
-    val budgetMinutes = limits()[packageName] ?: return null
+    val budgetMinutes = enforcedLimits()[packageName] ?: return null
     return (budgetMinutes * 60_000L - (usageToday(nowMs)[packageName] ?: 0L)).coerceAtLeast(0L)
   }
 

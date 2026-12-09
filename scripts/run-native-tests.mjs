@@ -31,4 +31,7 @@ if (!existsSync(join(android, 'gradlew'))) {
   run('pnpm', ['exec', 'expo', 'prebuild', '--platform', 'android', '--no-install'], root);
 }
 
-run(process.platform === 'win32' ? 'gradlew.bat' : './gradlew', [':zen-guard:test', ...process.argv.slice(2)], android);
+// Gradle accepts `--tests` only on a single variant's test task, not on the aggregate `test` task.
+const args = process.argv.slice(2);
+const task = args.includes('--tests') ? ':zen-guard:testDebugUnitTest' : ':zen-guard:test';
+run(process.platform === 'win32' ? 'gradlew.bat' : './gradlew', [task, ...args], android);

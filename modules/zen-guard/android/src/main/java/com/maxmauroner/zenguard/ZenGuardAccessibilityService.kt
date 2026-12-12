@@ -15,6 +15,8 @@ import org.json.JSONObject
 
 class ZenGuardAccessibilityService : AccessibilityService() {
   private lateinit var preferences: ZenGuardPreferences
+  private var connection = 0
+  private var rulesReady = false
   private val heartbeatHandler = Handler(Looper.getMainLooper())
   private val heartbeat = object : Runnable {
     override fun run() {
@@ -29,7 +31,10 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   private val youtube: YouTubeOwner = YouTubeOwner(this, stats, canEnforce = {
     !wholeApp.hasRequestedCard && canRunEnforcementAction()
   })
-  private val x = XOwner(this, stats, canEnforce = ::canRunEnforcementAction)
+  private val x: XOwner = XOwner(this, stats, canEnforce = ::canRunEnforcementAction,
+    cardVisible = { wholeApp.hasRequestedCard },
+    onBlock = { blocked -> wholeApp.onExternalBlock(blocked) },
+  )
   private val instagram = InstagramOwner(this, stats, canEnforce = ::canRunEnforcementAction)
   private val wholeApp = WholeAppOwner(
     service = this,
@@ -38,9 +43,16 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     onForegroundChanged = { packageName ->
       if (packageName != YOUTUBE_PACKAGE && packageName != this.packageName) youtube.backgrounded()
     },
+    breakDue = { it == X_PACKAGE && x.breakDue() },
+    observeAfterRelease = { name ->
+      if (name == X_PACKAGE && preferences.allOfX) heartbeatHandler.post {
+        if (rulesReady && hasActiveProtection()) x.observe(null)
+      }
+    },
     onCardAttached = {
       youtube.cancelHomeVisit()
       instagram.pause()
+      x.pause()
     },
     onRelease = { packageName, root ->
       when {
@@ -62,8 +74,17 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   private var systemReceiverRegistered = false
   private val systemReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
+      if (!rulesReady) return
       if (intent?.action == Intent.ACTION_SHUTDOWN) {
         AccessibilityAccess.recordCleanShutdown(this@ZenGuardAccessibilityService)
+        return
+      }
+      if (intent?.action == Intent.ACTION_USER_PRESENT || intent?.action == Intent.ACTION_SCREEN_ON) {
+        if (hasActiveProtection() && interactiveAndUnlocked()) {
+          wholeApp.resumeForeground()
+          if (preferences.allOfX) x.observe(null)
+          remainingTimeOverlay.refresh()
+        }
         return
       }
       if (intent?.action != Intent.ACTION_SCREEN_OFF) return
@@ -71,6 +92,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
       if (!hasActiveProtection()) return
       youtube.cancelHomeVisit()
       val nowMs = SystemClock.elapsedRealtime()
+      wholeApp.pauseForeground()
       x.screenOff(nowMs)
       instagram.screenOff(nowMs)
       x.publishHomeStatus()
@@ -110,7 +132,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     x.restore(preferences, homeFeedStatusStore, nowElapsedMs)
     instagram.publishHomeStatus()
     if (!systemReceiverRegistered) {
-      val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SHUTDOWN) }
+      val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SHUTDOWN); addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON) }
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         registerReceiver(systemReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
       } else {
@@ -119,14 +141,21 @@ class ZenGuardAccessibilityService : AccessibilityService() {
       }
       systemReceiverRegistered = true
     }
-    wholeApp.start()
-    x.start()
-    instagram.start()
-    remainingTimeOverlay.refresh()
+    val generation = ++connection
+    rulesReady = false
+    AppPolicies.preload(applicationContext) {
+      if (generation != connection) return@preload
+      rulesReady = true
+      wholeApp.start()
+      if (hasActiveProtection() && interactiveAndUnlocked()) wholeApp.resumeForeground()
+      x.start()
+      instagram.start()
+      remainingTimeOverlay.refresh()
+    }
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-    if (!::preferences.isInitialized || event == null) return
+    if (!rulesReady || event == null) return
     if (event.packageName?.toString() == packageName && remainingTimeOverlay.ownsWindow(event.windowId)) return
     try {
       handleAccessibilityEvent(event)
@@ -172,6 +201,8 @@ class ZenGuardAccessibilityService : AccessibilityService() {
 
     if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
       youtube.observePictureInPicture(event)
+      if (preferences.allOfX) x.observe(null)
+      if (instagram.isBlocking) instagram.observe(event)
       return
     }
     val appRuleEnforced = wholeApp.trackForegroundApp(event)
@@ -231,6 +262,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   override fun onInterrupt() {
     remainingTimeOverlay.stop()
     runCatching { Diagnostics.service(this, true, "interrupt") }
+    wholeApp.pauseForeground()
     wholeApp.closeAppRuleOverlay()
     browserIntervention?.end()
     x.pause()
@@ -240,6 +272,8 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   }
 
   override fun onUnbind(intent: Intent?): Boolean {
+    connection++
+    rulesReady = false
     remainingTimeOverlay.stop()
     heartbeatHandler.removeCallbacks(heartbeat)
     unregisterSystemReceiver()
@@ -248,6 +282,8 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   }
 
   override fun onDestroy() {
+    connection++
+    rulesReady = false
     remainingTimeOverlay.stop()
     heartbeatHandler.removeCallbacks(heartbeat)
     if (::preferences.isInitialized) AccessibilityAccess.disconnected(this)
@@ -274,7 +310,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     ::preferences.isInitialized && preferences.hasCurrentConsent && preferences.protectionEnabled
 
   private fun foregroundRemainingTimeMs(): Long? {
-    val foreground = rootInActiveWindow?.packageName?.toString() ?: return null
+    val foreground = focusedApplication()?.packageName?.toString() ?: return null
     if (wholeApp.hasRequestedCard || wholeApp.isClosingPackage(foreground) || appRuleSafety.isExempt(foreground)) return null
     if (browserIntervention?.isBlocking(foreground) == true) return null
     val nowMs = SystemClock.elapsedRealtime()

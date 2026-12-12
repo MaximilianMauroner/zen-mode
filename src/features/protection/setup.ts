@@ -2,10 +2,26 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { armLock, readLockState, updatePasscode } from './lock';
 import { acceptCurrentNativeConsent, getZenGuardStatus, hasCurrentNativeConsent, removePendingGuidedCaps, setNativeProtectionEnabled } from './native';
-import { applyGuidedDefaults, applyRecommendedDefaults, type GuidedSetupMode } from './recommended-defaults';
+import { applyGuidedDefaults, applyRecommendedDefaults, type GuidedChoices, type GuidedSetupMode } from './recommended-defaults';
 import { canFinishAndroidSetup, CONSENT_VERSION, isSetupComplete } from './setup-policy';
 
 const SETUP_COMPLETE_KEY = `zen-mode.setup-complete.v${CONSENT_VERSION}`;
+const DRAFT_KEY = 'zen-mode.guided-draft.v1';
+let draftWrite = Promise.resolve();
+
+export async function loadDraft(): Promise<GuidedChoices | undefined> {
+  await draftWrite;
+  const value = await SecureStore.getItemAsync(DRAFT_KEY);
+  return value ? JSON.parse(value) : undefined;
+}
+
+export function saveDraft({ apps, sites, allX }: GuidedChoices) {
+  const value = JSON.stringify({ apps, sites, allX });
+  const write = draftWrite.then(() => SecureStore.setItemAsync(DRAFT_KEY, value));
+  draftWrite = write.catch(() => {});
+  return write;
+}
+
 const FAMILY_LINK_PENDING = 'family-link';
 
 type SetupProgress = 'incomplete' | 'complete' | typeof FAMILY_LINK_PENDING;
@@ -15,7 +31,7 @@ export type SetupLock =
   | { kind: 'time'; days: number };
 
 export type SetupPlan =
-  | { mode: GuidedSetupMode; lock: SetupLock }
+  | { mode: GuidedSetupMode; lock: SetupLock; choices: GuidedChoices }
   | { mode: 'recommended' | 'customize' | 'restore' };
 
 /**
@@ -63,14 +79,16 @@ export async function finishAndroidSetup(plan: SetupPlan): Promise<'home' | 'cus
     if (plan.mode !== 'kids') await removePendingGuidedCaps();
     if (plan.mode === 'recommended') await applyRecommendedDefaults();
     if (plan.mode === 'kids' || plan.mode === 'focus') {
-      await applyGuidedDefaults(plan.mode, status);
-      if (plan.lock.kind === 'passcode') await updatePasscode(plan.lock);
-      else await armLock(plan.lock.days);
+      await applyGuidedDefaults(plan.mode, status, plan.choices);
+      if (plan.lock.kind === 'passcode') await updatePasscode(plan.lock, undefined, plan.mode === 'kids');
+      else await armLock(plan.lock.days, plan.mode === 'kids');
     }
   }
   await confirmAndroidAccess();
   if (!customize) await setNativeProtectionEnabled(true);
   const kids = preserveRules ? status.endScreen === 'kids' : plan.mode === 'kids';
+  await draftWrite;
+  await SecureStore.deleteItemAsync(DRAFT_KEY);
   if (kids) {
     await SecureStore.setItemAsync(SETUP_COMPLETE_KEY, FAMILY_LINK_PENDING);
     return 'family-link';

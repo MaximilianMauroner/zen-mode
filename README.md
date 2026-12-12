@@ -1,7 +1,8 @@
 # Zen Mode
 
-Zen Mode is an Expo and React Native app for setting screen-time and feed
-rules. Its protection service runs only in an Android native build.
+Zen Mode sets local app limits and stop times. The Android app uses Expo,
+Jetpack Compose, Room and an Accessibility service. The [Apple preview](apple/README.md)
+uses SwiftUI and Screen Time on iPhone and iPad. It needs signed-device tests.
 
 ## What it protects
 
@@ -9,7 +10,8 @@ After the user enables Android Accessibility access, the native service can:
 
 - apply daily, rolling-window, or timed-visit rules to launchable Android apps;
 - manage YouTube Shorts, Instagram Reels, Home, and Explore, and X Home and
-  video feeds;
+  video feeds. You can also count every foreground screen in X, including
+  posts, videos, search and messages.
 - close a bundled set of adult websites plus user-added domains in supported
   Android browsers; and
 - show an overlay or return to Home when a configured rule is reached.
@@ -24,18 +26,25 @@ Internet, Opera, and Firefox. Each browser stays marked as needing a check until
 the service observes a valid address-bar signal. Unknown browsers, in-app pages,
 and ambiguous or hidden address bars are left alone. This is a focus boundary,
 not network-level filtering; a page can begin loading before the browser exposes
-its address.
+its address. If the custom list is damaged, Zen Mode uses the built-in list
+and any recoverable copy of the last saved hosts. Sites shows a warning.
 
-Protection is off until the user enables it. The settings lock controls changes
-that loosen existing rules.
+Protection is off until you enable it. A personal lock protects against
+loosening rules. A parent lock covers every rule change. A time lock opens
+on the displayed date.
 
 ## Interface
 
-Feeds has one row and settings drawer for each supported platform:
+Today shows the next restriction and remaining time for each app. Expand
+a row for app limits and feed controls.
 
 - YouTube controls Shorts.
 - Instagram controls Reels, Home, and Explore.
-- X controls Home and videos.
+- X offers an all-screen timer and a separate video scrolling rule. On upgrade,
+  choose **Today → Review the new all-screen X timer → Count all of X**
+  to keep the current interval,
+  confirmed usage and any active break. Home-only rules stay in place until
+  you accept the change.
 - Sites controls the adult-site switch, browser readiness, and extra domains.
 
 App limits manages whole-app daily, rolling-window, and timed-visit rules.
@@ -84,7 +93,7 @@ events or overlays change.
 ## Preview and release limits
 
 Web export checks routing and the interface. It cannot enforce Android app or
-feed limits. iOS is not a supported protection target.
+feed limits. Use the separate Xcode project for the Apple preview.
 
 Expo Go cannot include this project's local Android module. Use `pnpm run
 android` for native development and testing. The scheduled nightly build to

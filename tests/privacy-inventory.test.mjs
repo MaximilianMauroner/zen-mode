@@ -8,6 +8,7 @@ const policy = read('PRIVACY.md').replace(/\s+/g, ' ');
 const preferences = read(`${NATIVE_SOURCE}/ZenGuardPreferences.kt`);
 
 const DISCLOSED_BY = {
+  x_all_screens: 'feed, app-limit',
   end_screen: 'display choices',
   show_remaining_time: 'display choices',
   consent_version: 'consent',

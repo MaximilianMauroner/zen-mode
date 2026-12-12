@@ -3,7 +3,7 @@ package com.maxmauroner.zenguard
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.ArrayDeque
 
-internal fun snapshotNodeSignals(root: AccessibilityNodeInfo): List<NodeSignal> {
+internal fun snapshotNodeSignals(root: AccessibilityNodeInfo, idsOnly: Boolean = false): List<NodeSignal> {
   data class PendingNode(val node: AccessibilityNodeInfo, val depth: Int)
 
   val result = ArrayList<NodeSignal>(128)
@@ -16,8 +16,8 @@ internal fun snapshotNodeSignals(root: AccessibilityNodeInfo): List<NodeSignal> 
     result.add(
       NodeSignal(
         viewId = node.viewIdResourceName.orEmpty(),
-        text = node.text?.toString().orEmpty(),
-        description = node.contentDescription?.toString().orEmpty(),
+        text = if (idsOnly) "" else node.text?.toString().orEmpty(),
+        description = if (idsOnly) "" else node.contentDescription?.toString().orEmpty(),
         selected = node.isSelected,
       ),
     )

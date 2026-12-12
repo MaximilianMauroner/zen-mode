@@ -20,13 +20,14 @@ internal object XVideoAdvanceDetector {
 }
 
 internal data class XSettings(
+  val allScreens: Boolean = false,
   val homeEnabled: Boolean = true,
   val videosEnabled: Boolean = true,
   val homeAllowanceMs: Long = 300_000L,
   val homeLockoutMs: Long = 3_600_000L,
 )
 
-/** Home sessions match Instagram; only a verified video-pager scroll consumes the video visit. */
+/** The all-screen timer runs independently of the optional video pager action. */
 internal class XGuardStateMachine {
   private var homeElapsedMs = 0L
   private var lastHomeAt: Long? = null
@@ -41,7 +42,8 @@ internal class XGuardStateMachine {
     val now = nowMs.coerceIn(0L, HOME_FEED_MAX_SAFE_TIMESTAMP_MS)
     normalizeExpiredLockout(now)
 
-    if (surface == XSurface.UNKNOWN) {
+    val counts = settings.allScreens || surface == XSurface.HOME
+    if (!counts && surface == XSurface.UNKNOWN) {
       pause(now, settings)
       homeObservationRequired = true
       return XAction.NONE
@@ -52,15 +54,15 @@ internal class XGuardStateMachine {
       homeLockoutState = HomeFeedLockoutState.NONE
       unknownLockoutSinceMs = null
       homeObservationRequired = false
-    } else if (surface == XSurface.POST) {
+    } else if (!counts && surface == XSurface.POST) {
       pause(now, settings)
       if (!storageUnavailable) homeObservationRequired = false
-    } else if (surface != XSurface.HOME) {
+    } else if (!counts) {
       resetHomeSession()
       homeObservationRequired = false
     }
-    if (surface != XSurface.VIDEO) lastVideoExitAt = null
-    if (surface == XSurface.HOME && settings.homeEnabled) {
+    if (surface != XSurface.VIDEO && surface != XSurface.UNKNOWN) lastVideoExitAt = null
+    if (counts && settings.homeEnabled) {
       if (storageUnavailable) return XAction.HOME_UNAVAILABLE
       if (homeLockoutState == HomeFeedLockoutState.UNKNOWN) {
         val unknownSince = unknownLockoutSinceMs
@@ -213,7 +215,9 @@ internal class XGuardStateMachine {
   }
 
   private fun beginLockout(nowMs: Long, settings: XSettings) {
-    homeBlockedUntil = saturatingTimestampAdd(nowMs, settings.homeLockoutMs)
+    val overrun = (homeElapsedMs - settings.homeAllowanceMs).coerceAtLeast(0L)
+    homeElapsedMs = settings.homeAllowanceMs
+    homeBlockedUntil = saturatingTimestampAdd((nowMs - overrun).coerceAtLeast(0L), settings.homeLockoutMs)
     homeLockoutState = HomeFeedLockoutState.ACTIVE
     unknownLockoutSinceMs = null
     lastHomeAt = null

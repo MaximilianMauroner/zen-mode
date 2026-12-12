@@ -15,8 +15,8 @@ test('recommended defaults match the strict native feed rules', () => {
   assert.equal(RECOMMENDED_DEFAULTS.instagramExploreBlocked, true);
 });
 
-test('recommended defaults include adult-site blocking', () => {
-  assert.equal(RECOMMENDED_DEFAULTS.adultSiteBlockingEnabled, true);
+test('recommended defaults leave sites off until selected', () => {
+  assert.equal(RECOMMENDED_DEFAULTS.adultSiteBlockingEnabled, false);
 });
 
 test('recommended summary lists every default the button applies', () => {

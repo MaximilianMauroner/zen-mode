@@ -18,7 +18,7 @@ import { hasAllRequiredXSignals } from '@/features/protection/x-readiness';
 import { getYouTubeDrawerGuidance, hasAllRequiredYouTubeSignals } from '@/features/protection/youtube-readiness';
 import { getSupportedAppAvailability, type SupportedAppKey } from '@/features/protection/target-availability';
 import { getFeedDrawerTargetPresentation } from '@/features/protection/feed-drawer-presentation';
-import { getZenGuardStatus, openInstagram, setInstagramObservationMode, setInstagramSettings, openX, openYouTube, setObservationMode, setYouTubeSettings, setXObservationMode, setXSettings, type ZenGuardStatus } from '@/features/protection/native';
+import { getZenGuardStatus, openInstagram, setInstagramObservationMode, setInstagramSettings, openX, openYouTube, enableAllXScreens, setObservationMode, setYouTubeSettings, setXObservationMode, setXSettings, type ZenGuardStatus } from '@/features/protection/native';
 
 export type FeedDrawer = 'youtube' | 'instagram' | 'x';
 type Props = { feed: FeedDrawer | null; onClose: () => void };
@@ -39,7 +39,7 @@ export function FeedControlsDrawer({ feed, onClose }: Props) {
   const isInstagram = feed === 'instagram';
   const targetApp: SupportedAppKey = isInstagram ? 'instagram' : isX ? 'x' : 'youtube';
   const targetAvailability = getSupportedAppAvailability(status, targetApp);
-  const observing = isInstagram ? status?.instagramObservationMode : isX ? status?.xObservationMode : status?.observationMode;
+  const observing = isInstagram ? status?.instagramObservationMode : isX ? status?.xObservationMode && (!status.allOfX || status.xVideosEnabled) : status?.observationMode;
   const enabled = isInstagram ? true : isX ? status?.xHomeEnabled || status?.xVideosEnabled : status?.shortsEnabled || status?.youtubeHomeEnabled;
   const detected = status && (isInstagram ? (status.instagramSignalMask & 3) === 3 : isX ? hasAllRequiredXSignals(status) : hasAllRequiredYouTubeSignals(status));
   const canStart = detected && status?.serviceEnabled && status.protectionEnabled;
@@ -76,16 +76,16 @@ export function FeedControlsDrawer({ feed, onClose }: Props) {
   const change = (next: Partial<Pick<ZenGuardStatus, 'xHomeEnabled' | 'xVideosEnabled' | 'xHomeMinutes' | 'shortsEnabled' | 'youtubeHomeEnabled' | 'instagramWaitSeconds' | 'instagramReelsMinutes' | 'instagramHomeMinutes' | 'instagramExploreBlocked'>>) => run(async (fresh) => {
     const proposed = { ...fresh, ...next };
     const weakening = feedWeakeningAction(fresh, proposed);
-    if (!await authorizeWeakening(weakening !== null, weakening ?? '', gate.request)) return;
-    const current = weakening ? await getZenGuardStatus() : fresh;
-    if (weakening && Object.keys(next).some((key) =>
-      current[key as keyof ZenGuardStatus] !== fresh[key as keyof ZenGuardStatus])) {
-      throw new Error('The rule changed while you were answering. Review it and try again.');
-    }
-    const approved = { ...current, ...next };
-    if (isInstagram) await setInstagramSettings(approved.instagramWaitSeconds, approved.instagramReelsMinutes, approved.instagramHomeMinutes, approved.instagramExploreBlocked);
-    else if (isX) await setXSettings(approved.xHomeEnabled, approved.xVideosEnabled, approved.xHomeMinutes);
-    else await setYouTubeSettings(approved.shortsEnabled, approved.youtubeHomeEnabled);
+    await authorizeWeakening(weakening !== null, weakening ?? 'update feed rules', gate.request, async () => {
+      const current = await getZenGuardStatus();
+      if (Object.keys(next).some((key) => current[key as keyof ZenGuardStatus] !== fresh[key as keyof ZenGuardStatus])) {
+        throw new Error('The rule changed while you were answering. Review it and try again.');
+      }
+      const approved = { ...current, ...next };
+      if (isInstagram) await setInstagramSettings(approved.instagramWaitSeconds, approved.instagramReelsMinutes, approved.instagramHomeMinutes, approved.instagramExploreBlocked);
+      else if (isX) await setXSettings(approved.xHomeEnabled, approved.xVideosEnabled, approved.xHomeMinutes);
+      else await setYouTubeSettings(approved.shortsEnabled, approved.youtubeHomeEnabled);
+    });
   });
   const close = () => { if (!inFlight.current) onClose(); };
   const result = getFeedPresentation(status, isX ? 'xVideos' : 'shorts');
@@ -99,10 +99,16 @@ export function FeedControlsDrawer({ feed, onClose }: Props) {
           <SheetHeader title={TITLES[feed ?? 'youtube']} closeLabel="Close feed controls" disabled={busy} onClose={close} />
           <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20 }}>
             {isX ? <>
-              <Section title="Home feed" status={homeTime ?? getFeedPresentation(status, 'xHome').statusLabel} first>
-                <RuleChoice label="X Home rule" limitedLabel="Take breaks" allowedLabel="No breaks" enabled={status?.xHomeEnabled === true} disabled={disabled} onChange={(value) => change({ xHomeEnabled: value })} />
+              <Section title={status?.allOfX ? 'Time in X' : 'Home feed'} status={homeTime ?? getFeedPresentation(status, 'xHome').statusLabel} first>
+                <Text className="text-support text-muted">{status?.allOfX
+                  ? 'All screens count, including messages, posts, search, and videos. Take one hour off when time runs out.'
+                  : 'Only Home counts today. Switch to all of X to include messages, posts, search, and videos. Your interval and one-hour break stay the same.'}</Text>
+                {status && !status.allOfX ? <PrimaryButton title="Count all of X" disabled={disabled} onPress={() => run(async () => {
+                  await authorizeWeakening(false, 'count all of X', gate.request, enableAllXScreens);
+                })} /> : null}
+                <RuleChoice label="X timer" limitedLabel="Take breaks" allowedLabel="No breaks" enabled={status?.xHomeEnabled === true} disabled={disabled} onChange={(value) => change({ xHomeEnabled: value })} />
                 <Text className="text-support text-muted">Break after</Text>
-                <PresetRow label="X Home break interval" values={HOME_MINUTES} selected={status?.xHomeMinutes} suffix="m" disabled={disabled || !status?.xHomeEnabled} onSelect={(value) => change({ xHomeMinutes: value })} />
+                <PresetRow label="X break interval" values={HOME_MINUTES} selected={status?.xHomeMinutes} suffix="m" disabled={disabled || !status?.xHomeEnabled} onSelect={(value) => change({ xHomeMinutes: value })} />
               </Section>
               <ScrollingSection isX status={status} statusLabel={result.statusLabel} disabled={disabled} change={change} />
             </> : isInstagram ? <>
@@ -128,13 +134,13 @@ export function FeedControlsDrawer({ feed, onClose }: Props) {
             </>}
             {targetPresentation.showObservationGuidance ? <View className="mt-5 gap-2 border-t border-line pt-5">
               {isInstagram ? <Text className="text-support text-muted">{detected ? '✓ Messages and Reels detected' : 'Open Direct Messages, then one Reel from a message. Return here when done.'}</Text> : isX ? <>
-                {status?.xHomeEnabled ? <Text className="text-support text-muted">{xGuidance.initialAwaiting.includes('home') ? '○ Open the Home feed' : '✓ Home feed detected'}</Text> : null}
+                {status?.xHomeEnabled && !status.allOfX ? <Text className="text-support text-muted">{xGuidance.initialAwaiting.includes('home') ? '○ Open the Home feed' : '✓ Home feed detected'}</Text> : null}
                 {status?.xVideosEnabled ? <Text className="text-support text-muted">{xGuidance.initialAwaiting.includes('videos') ? '○ Open one video' : '✓ Video viewer detected'}</Text> : null}
               </> : <>
                 {status?.youtubeHomeEnabled ? <Text className="text-support text-muted">{status.youtubeHomeObserved ? '✓ Home feed detected' : status.youtubeHomeDetectionSupported ? '○ Open Home once. If it stays undetected, this layout is unsupported.' : '○ This build cannot recognize Home'}</Text> : null}
                 {status?.shortsEnabled ? <Text className="text-support text-muted">{status.lastDetectionAt > 0 ? '✓ Shorts detected' : '○ Open one Short, then return here. Zen Mode checks this YouTube screen before limiting scrolling; unknown layouts stay unblocked.'}</Text> : null}
               </>}
-              {canStart ? <PrimaryButton title="Start protection" disabled={disabled} onPress={() => run(async () => { if (isInstagram) await setInstagramObservationMode(false); else if (isX) await setXObservationMode(false); else await setObservationMode(false); })} /> : detected ? <Text className="text-support text-muted">Turn on protection and Android access in Settings.</Text> : null}
+              {canStart ? <PrimaryButton title="Start protection" disabled={disabled} onPress={() => run(async () => { await authorizeWeakening(false, 'start feed protection', gate.request, () => isInstagram ? setInstagramObservationMode(false) : isX ? setXObservationMode(false) : setObservationMode(false)); })} /> : detected ? <Text className="text-support text-muted">Turn on protection and Android access in Settings.</Text> : null}
             </View> : null}
             {targetPresentation.showPostSetupGuidance ? <View className="mt-5 gap-2 border-t border-line pt-5">
               {xGuidance.postSetupAwaiting.map((feed) => (
@@ -178,7 +184,7 @@ function ScrollingSection({ isX, status, statusLabel, disabled, change }: { isX:
   return (
     <Section title={isX ? 'Video scrolling' : 'Shorts scrolling'} status={statusLabel}>
       <RuleChoice label={isX ? 'X video rule' : 'YouTube Shorts rule'} limitedLabel="Limit to one" allowedLabel="Allow scrolling" enabled={limited} disabled={disabled} onChange={(value) => change(isX ? { xVideosEnabled: value } : { shortsEnabled: value })} />
-      <Text className="text-support text-muted">{limited ? `Watch one ${isX ? 'video' : 'Short'} per visit. Scrolling to another is blocked.` : 'Scrolling has no feed limit.'}</Text>
+      <Text className="text-support text-muted">{limited ? isX ? 'Stop scrolling to another video. Opening a video does not start a new visit.' : 'Watch one Short per visit. Scrolling to another is blocked.' : 'Scrolling has no feed limit.'}</Text>
     </Section>
   );
 }

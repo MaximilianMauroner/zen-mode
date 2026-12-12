@@ -10,19 +10,9 @@ import { StatusPill } from '@/components/ui/pill';
 import { authorizeWeakening } from '@/features/protection/authorize-weakening';
 import { appRuleLockRefusal, type AppRule } from '@/features/protection/lock-policy';
 import {
-  getAppLimits,
-  getEarnRules,
   getInstalledApps,
-  getIntentApps,
-  getRollingLimits,
-  removeAppLimit,
-  removeEarnRule,
-  removeIntentApp,
-  removeRollingLimit,
-  setAppLimit,
-  setEarnRule,
-  setIntentApp,
-  setRollingLimit,
+  replaceRules,
+  getRuleSnapshot,
   getZenGuardStatus,
   type AppLimit,
   type EarnRule,
@@ -30,7 +20,7 @@ import {
   type IntentApp,
   type RollingLimit,
 } from '@/features/protection/native';
-import { router, useNavigation } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
@@ -67,7 +57,6 @@ type AppRules = {
   intents: IntentApp[];
   rolling: RollingLimit[];
   earn: EarnRule[];
-  installedApps: InstalledApp[];
 };
 
 type GuardedEntry = {
@@ -88,8 +77,8 @@ const WINDOW_LABEL: Record<number, string> = { 30: '30 min', 60: 'hour', 180: '3
  * Every rule stored for one app right now. The lock compares against this
  * rather than the rendered list, which can be a refresh behind.
  */
-async function readStoredRules(packageName: string): Promise<AppRule[]> {
-  const [limits, intents, rollingRules, earnRules] = await Promise.all([getAppLimits(), getIntentApps(), getRollingLimits(), getEarnRules()]);
+async function readStoredRules(packageName: string) {
+  const { limits, intents, rolling: rollingRules, earn: earnRules, revisions } = await getRuleSnapshot();
   const stored: AppRule[] = [];
   const limit = limits.find((entry) => entry.packageName === packageName);
   const intent = intents.find((entry) => entry.packageName === packageName);
@@ -108,22 +97,28 @@ async function readStoredRules(packageName: string): Promise<AppRule[]> {
       stored.push({ mode: 'earn', habitPackage: rule.habitPackage, habitLabel: rule.habitLabel, habitMinutes: rule.habitMinutes, rewardMinutes: rule.rewardMinutes });
     }
   }
-  return stored;
+  return { stored, revision: revisions[packageName] ?? 0 };
 }
 
 async function readAppRules(): Promise<ReadResult<AppRules>> {
   if (Platform.OS !== 'android') return { kind: 'android-required' };
   const nativeStatus = await getZenGuardStatus();
   if (getAppLimitsPlatformState(nativeStatus) === 'android-required') return { kind: 'android-required' };
-  const [limits, intents, rolling, earn] = await Promise.all([getAppLimits(), getIntentApps(), getRollingLimits(), getEarnRules()]);
-  const installedApps = await getInstalledApps();
-  return { kind: 'ready', value: { limits, intents, rolling, earn, installedApps } };
+  return { kind: 'ready', value: await getRuleSnapshot() };
 }
 
 export default function AppLimitsScreen() {
   const { read, refresh } = useScreenRead(readAppRules, 'The app rules could not be loaded.');
   const rules = readValue(read);
-  const apps: ReadState<readonly InstalledApp[]> = read.kind === 'ready' ? { ...read, value: read.value.installedApps } : read;
+  const [apps, setApps] = useState<ReadState<InstalledApp[]>>({ kind: 'loading' });
+  const loadApps = useCallback(async () => {
+    setApps({ kind: 'loading' });
+    try {
+      setApps({ kind: 'ready', value: await getInstalledApps(), refreshing: false });
+    } catch {
+      setApps({ kind: 'failed', message: 'Could not list installed apps.' });
+    }
+  }, []);
   const navigation = useNavigation();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selected, setSelected] = useState<InstalledApp | null>(null);
@@ -166,7 +161,7 @@ export default function AppLimitsScreen() {
   const guardedByPackage = new Map<string, GuardedEntry>();
   const addGuarded = (packageName: string, storedLabel: string, rule: Pick<GuardedEntry, 'limit' | 'intent' | 'rolling' | 'earn'>) => {
     const existing = guardedByPackage.get(packageName);
-    const evidence = getConfiguredAppPresentation(storedLabel, packageName, rules?.installedApps ?? null);
+    const evidence = getConfiguredAppPresentation(storedLabel, packageName, readValue(apps));
     guardedByPackage.set(packageName, {
       ...(existing ?? { packageName, label: storedLabel, availability: evidence.availability, availabilityDetail: evidence.detail }),
       label: evidence.availability === 'installed' ? evidence.label : evidence.availability === 'absent' ? evidence.label : existing?.label ?? storedLabel,
@@ -234,6 +229,20 @@ export default function AppLimitsScreen() {
     return true;
   };
 
+  const { target, label } = useLocalSearchParams<{ target?: string; label?: string }>();
+  const openTarget = useRef<string | null>(null);
+  useEffect(() => {
+    if (!target) {
+      openTarget.current = null;
+      return;
+    }
+    if (controlsDisabled || openTarget.current === target) return;
+    if (selectApp({ packageName: target, label: label || target })) {
+      openTarget.current = target;
+      router.setParams({ target: undefined, label: undefined });
+    }
+  });
+
   const proposedRule = (): AppRule | null => {
     switch (mode) {
       case 'daily':
@@ -264,22 +273,11 @@ export default function AppLimitsScreen() {
     runAction(async () => {
       // Read what is stored right now. The cached list can be a refresh behind,
       // and the lock must judge the change that is actually being made.
-      const stored = await readStoredRules(packageName);
+      const { revision, stored } = await readStoredRules(packageName);
       const refusal = appRuleLockRefusal(stored, proposed);
       const action = getAppRuleChangeAction(selected.label, stored, proposed);
-      if (!await authorizeWeakening(refusal !== null, action, gate.request)) return;
-      if (JSON.stringify(await readStoredRules(packageName)) !== JSON.stringify(stored)) {
-        throw new Error('The app rule changed. Review it and try again.');
-      }
-      const dailyMinutes = proposed.mode === 'daily' ? proposed.minutes : proposed.mode === 'visit' ? proposed.dailyMinutes : null;
-      if (dailyMinutes !== null) await setAppLimit(packageName, dailyMinutes);
-      else await removeAppLimit(packageName);
-      if (proposed.mode === 'visit') await setIntentApp(packageName, proposed.sessionMinutes, proposed.cooldownMinutes);
-      else await removeIntentApp(packageName);
-      if (proposed.mode === 'rolling') await setRollingLimit(packageName, proposed.allowanceMinutes, proposed.windowMinutes);
-      else await removeRollingLimit(packageName);
-      if (proposed.mode === 'earn') await setEarnRule(packageName, proposed.habitPackage, proposed.habitMinutes, proposed.rewardMinutes);
-      else await removeEarnRule(packageName);
+      const commit = () => replaceRules([{ packageName, revision, rule: proposed }]);
+      if (!await authorizeWeakening(refusal !== null, action, gate.request, commit)) return;
       setSelected(null);
       await refresh();
     }, 'That rule could not be saved.');
@@ -288,17 +286,11 @@ export default function AppLimitsScreen() {
   // Removing rules loosens the guard, so the lock has a say.
   const dropRules = (packageName: string) =>
     runAction(async () => {
-      const stored = await readStoredRules(packageName);
+      const { revision, stored } = await readStoredRules(packageName);
       if (stored.length === 0) return;
       const label = guardedByPackage.get(packageName)?.label ?? packageName;
-      if (!await authorizeWeakening(true, `remove all limits for ${label}`, gate.request)) return;
-      if (JSON.stringify(await readStoredRules(packageName)) !== JSON.stringify(stored)) {
-        throw new Error('The app rules changed. Review them and try again.');
-      }
-      await removeAppLimit(packageName);
-      await removeIntentApp(packageName);
-      await removeRollingLimit(packageName);
-      await removeEarnRule(packageName);
+      const commit = () => replaceRules([{ packageName, revision, rule: null }]);
+      if (!await authorizeWeakening(true, `remove all limits for ${label}`, gate.request, commit)) return;
       if (selected?.packageName === packageName) setSelected(null);
       await refresh();
     }, 'Those rules could not be removed.');
@@ -354,7 +346,7 @@ export default function AppLimitsScreen() {
                 <SecondaryButton
                   title={habit ? `${habit.label} · Change` : 'Choose app'}
                   disabled={controlsDisabled}
-                  onPress={() => setHabitPickerOpen(true)}
+                  onPress={() => { setHabitPickerOpen(true); return loadApps(); }}
                 />
                 <SectionLabel className="mb-2 mt-4">Every</SectionLabel>
                 <MinuteRow options={HABIT_OPTIONS} selected={habitMinutes} disabled={controlsDisabled} onSelect={setHabitMinutes} />
@@ -423,16 +415,16 @@ export default function AppLimitsScreen() {
             )}
           </View>
 
-          <SecondaryButton title="＋ Add app" disabled={controlsDisabled} onPress={() => setPickerOpen(true)} />
+          <SecondaryButton title="＋ Add app" disabled={controlsDisabled} onPress={() => { setPickerOpen(true); return loadApps(); }} />
         </>
       )}
 
-      <AppPicker visible={pickerOpen} disabled={controlsDisabled} apps={apps} onRetry={() => void refresh()} configuredPackages={new Set(guardedByPackage.keys())} onClose={() => setPickerOpen(false)} onSelect={selectApp} />
+      <AppPicker visible={pickerOpen} disabled={controlsDisabled} apps={apps} onRetry={() => void loadApps()} configuredPackages={new Set(guardedByPackage.keys())} onClose={() => setPickerOpen(false)} onSelect={selectApp} />
       <AppPicker
         visible={habitPickerOpen}
         disabled={controlsDisabled}
         apps={apps}
-        onRetry={() => void refresh()}
+        onRetry={() => void loadApps()}
         configuredPackages={new Set(selected ? [selected.packageName] : [])}
         onClose={() => setHabitPickerOpen(false)}
         onSelect={(app) => { setHabit(app); return true; }}

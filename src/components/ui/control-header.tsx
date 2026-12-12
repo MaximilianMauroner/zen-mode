@@ -11,7 +11,7 @@ import { getFeedStatus } from '@/features/protection/feed-status';
 import { colors } from '@/theme/colors';
 
 const tabs = [
-  { href: '/', label: 'Feeds' },
+  { href: '/', label: 'Today' },
   { href: '/limits', label: 'App limits' },
   { href: '/lock', label: 'Lock' },
 ] as const;

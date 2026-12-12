@@ -16,6 +16,7 @@ export const LOCK_DAY_OPTIONS = [1, 3, 7, 14, 30];
 
 type TimeLockRecord = {
   version: 1;
+  parent?: true;
   lockedUntil: number;
   unlockRequestedAt: number | null;
 };
@@ -24,13 +25,15 @@ type PasscodeAttempts = { failures: number; retryAt: number };
 
 export type PasscodeLockRecord = {
   version: 2;
+  parent?: true;
+  kdf?: 'pbkdf2-sha256-600k' | 'pbkdf2-sha1-1300k';
   salt: string;
   hash: string;
   attempts?: PasscodeAttempts;
 };
 export type LockRecord = TimeLockRecord | PasscodeLockRecord;
 
-export type LockState =
+export type LockState = (
   /** No settings lock is active. The usual challenge still applies to weaker changes. */
   | { kind: 'open' }
   /** Weaker changes require the current passcode. There is no expiry. */
@@ -38,7 +41,7 @@ export type LockState =
   /** The time lock refuses weaker changes until `endsAt`. */
   | { kind: 'locked'; lockedUntil: number; endsAt: number }
   /** An unlock was requested. The time lock still holds until `endsAt`. */
-  | { kind: 'pending'; lockedUntil: number; requestedAt: number; endsAt: number };
+  | { kind: 'pending'; lockedUntil: number; requestedAt: number; endsAt: number }) & { parent?: true };
 
 /**
  * When the lock opens. Asking to unlock never shortens the term you chose: the
@@ -52,14 +55,15 @@ export function endOf(record: TimeLockRecord): number {
 /** The state a stored record describes at `now`. An expired time lock reads as open. */
 export function stateOf(record: LockRecord | null, now: number): LockState {
   if (record === null) return { kind: 'open' };
-  if (record.version === 2) return { kind: 'passcode', endsAt: null };
+  const role = record.parent ? { parent: true as const } : {};
+  if (record.version === 2) return { ...role, kind: 'passcode', endsAt: null };
 
   const endsAt = endOf(record);
   if (now >= endsAt) return { kind: 'open' };
 
   return record.unlockRequestedAt === null
-    ? { kind: 'locked', lockedUntil: record.lockedUntil, endsAt }
-    : { kind: 'pending', lockedUntil: record.lockedUntil, requestedAt: record.unlockRequestedAt, endsAt };
+    ? { ...role, kind: 'locked', lockedUntil: record.lockedUntil, endsAt }
+    : { ...role, kind: 'pending', lockedUntil: record.lockedUntil, requestedAt: record.unlockRequestedAt, endsAt };
 }
 
 export class UnreadableLockError extends Error {
@@ -81,10 +85,14 @@ export function parseLockRecord(serialized: string | null): LockRecord | null {
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new UnreadableLockError();
 
   const value = parsed as Record<string, unknown>;
+  if (value.parent !== undefined && value.parent !== true) throw new UnreadableLockError();
+  const role = value.parent === true ? { parent: true as const } : {};
   if (value.version === 2) {
+    if (value.kdf !== undefined && value.kdf !== 'pbkdf2-sha256-600k' && value.kdf !== 'pbkdf2-sha1-1300k') throw new UnreadableLockError();
     if (typeof value.salt !== 'string' || !/^[a-f0-9]{32}$/.test(value.salt) ||
         typeof value.hash !== 'string' || !/^[a-f0-9]{64}$/.test(value.hash)) throw new UnreadableLockError();
-    const record: PasscodeLockRecord = { version: 2, salt: value.salt, hash: value.hash };
+    const record: PasscodeLockRecord = { version: 2, salt: value.salt, hash: value.hash, ...role };
+    if (value.kdf) record.kdf = value.kdf;
     const attempts = value.attempts;
     if (attempts === undefined) return record;
     if (typeof attempts !== 'object' || attempts === null || !('failures' in attempts) || !('retryAt' in attempts)) {
@@ -107,7 +115,7 @@ export function parseLockRecord(serialized: string | null): LockRecord | null {
   ) {
     throw new UnreadableLockError();
   }
-  return { version: 1, lockedUntil: value.lockedUntil, unlockRequestedAt: value.unlockRequestedAt ?? null };
+  return { ...role, version: 1, lockedUntil: value.lockedUntil, unlockRequestedAt: value.unlockRequestedAt ?? null };
 }
 
 export function failedPasscodeAttempt(previous: PasscodeAttempts | undefined, now: number): PasscodeAttempts {
@@ -138,7 +146,7 @@ export function armedRecord(state: LockState, days: number, now: number): TimeLo
 }
 
 export function passcodeUpdateRefusal(state: LockState, needsExistingPasscode: boolean): string | null {
-  if (state.kind === 'locked' || state.kind === 'pending') return 'The time lock is active. Ask to unlock it first.';
+  if (state.kind === 'locked' || state.kind === 'pending') return 'The time lock is active. Wait until it ends.';
   if (state.kind === 'open' && needsExistingPasscode) return 'The passcode lock changed. Try again.';
   return null;
 }
@@ -174,43 +182,16 @@ export type AppRule =
  * Why the settings lock refuses to save `proposed` over `stored`, or null when
  * the change is a tightening the lock allows.
  *
- * The lock allows an edit only inside one mode. That is narrower than comparing
- * the two rules, and it is deliberate, because a change of mode is not a
- * comparison the app can win:
- *
- * - Consumed time does not move between the stores. Saving a rule of a
- *   different mode writes to a store that holds nothing for this app and drops
- *   the old one, and `RollingLimitStore.removeRule` deletes the banked slices
- *   outright. A spent allowance therefore comes back in full the moment the
- *   mode changes, however tight the new rule reads.
- * - The modes promise different things at different spans. "15 minutes an
- *   hour" and "10 minutes with 30 minutes off" both come to 360 minutes a day
- *   with a shorter sitting, yet two visits fit inside one hour and give 20.
- *   Summarising a rule as a few numbers loses the span where it binds.
- *
- * Inside one mode neither problem exists. The rule keeps its own store and its
- * own consumed time, and its parameters are directly comparable at every span:
- * fewer minutes, a smaller allowance in a window no shorter, or a shorter visit
- * with downtime no shorter and a daily cap no larger is tighter everywhere, not
- * just on average. Adding a cap tightens, and removing one loosens. An
- * earned-time rule is tighter only for the same habit app with more habit
- * minutes or fewer earned minutes. A different habit app is always looser,
- * because it can be an app the user already opens all day.
- *
- * `stored` is a list because the native stores can hold a daily, visit,
- * rolling, and earned-time rule for the same app at once. A visit with a daily
- * cap keeps its cap in the daily store, and reads back as one visit rule.
- * Saving replaces all of them, so a
- * second stored rule is always a guard the save would drop. An app with no rule
- * only gains one, so an empty list is never refused.
+ * Switching modes or replacing several rules needs approval because the
+ * limits bind over different periods. A visit can also have a daily cap.
  */
 export function appRuleLockRefusal(stored: readonly AppRule[], proposed: AppRule): string | null {
   if (stored.length === 0) return null;
   if (stored.length > 1 || stored[0].mode !== proposed.mode) {
-    return 'Changing how an app is limited clears the time it has already used. Ask to unlock, then wait a day.';
+    return 'Changing how the app is limited requires unlocking settings.';
   }
   return isLooserInMode(stored[0], proposed)
-    ? 'That rule is looser than the one you set. Ask to unlock, then wait a day.'
+    ? 'That rule is looser than the one you set. Unlock settings first.'
     : null;
 }
 

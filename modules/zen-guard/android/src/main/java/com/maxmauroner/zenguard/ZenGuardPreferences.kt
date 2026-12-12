@@ -60,6 +60,12 @@ internal class ZenGuardPreferences(context: Context) {
     (shortsEnabled || youtubeHomeEnabled) &&
       (!shortsEnabled || lastDetectionAt > 0L) && (!youtubeHomeEnabled || youtubeHomeObserved)
 
+  val allOfX: Boolean get() = preferences.getBoolean(KEY_ALL_X, false)
+
+  fun useAllOfX() {
+    check(preferences.edit().putBoolean(KEY_ALL_X, true).commit()) { "Could not update the X timer." }
+  }
+
   var xHomeEnabled: Boolean
     get() = preferences.getBoolean("x_home_enabled", true)
     set(value) = preferences.edit().putBoolean("x_home_enabled", value).apply()
@@ -81,7 +87,7 @@ internal class ZenGuardPreferences(context: Context) {
 
   /** The signals first-time setup waits for, given which X feeds are switched on. */
   fun requiredXSignals(): Int =
-    (if (xHomeEnabled) X_HOME_SIGNAL else 0) or (if (xVideosEnabled) X_VIDEO_SIGNAL else 0)
+    (if (xHomeEnabled && !allOfX) X_HOME_SIGNAL else 0) or (if (xVideosEnabled) X_VIDEO_SIGNAL else 0)
 
   /** True once the service has seen the surface this feed enforces on. */
   fun hasXSignal(mask: Int): Boolean = xSignalMask and mask == mask
@@ -146,6 +152,7 @@ internal class ZenGuardPreferences(context: Context) {
 
   companion object {
     /** The X Home timeline has been seen at least once. */
+    private const val KEY_ALL_X = "x_all_screens"
     const val X_HOME_SIGNAL = 1
     /** The full-screen X video pager has been seen at least once. */
     const val X_VIDEO_SIGNAL = 2

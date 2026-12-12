@@ -21,9 +21,9 @@ internal class RollingLimitStore(context: Context) {
   private val storedUsage = StoredJsonObject(preferences, KEY_USAGE, "rolling usage")
 
   /** Package name to its rolling rule. Malformed entries are skipped. */
-  fun enforcedRules(): Map<String, RollingRule> = storedRules.readOrNull()?.let(::parseRules).orEmpty()
+  fun enforcedRules(): Map<String, RollingRule> = AppPolicies.effective(storedRules.readOrNull()?.let(::parseRules).orEmpty(), AppPolicy::rolling)
 
-  fun rulesOrThrow(): Map<String, RollingRule> = parseRules(storedRules.read())
+  fun rulesOrThrow(): Map<String, RollingRule> = AppPolicies.effective(parseRules(storedRules.read()), AppPolicy::rolling)
 
   private fun parseRules(raw: JSONObject): Map<String, RollingRule> =
     raw.keys().asSequence().mapNotNull { packageName ->

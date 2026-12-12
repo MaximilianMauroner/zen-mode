@@ -563,6 +563,9 @@ internal class HomeFeedStatusStore(
   fun recoverX(nowElapsedMs: Long = elapsedNowMs()): Boolean =
     synchronized(JOURNAL_TRANSACTION_LOCK) { recover(X_PREFIX, nowElapsedMs) }
 
+  fun recoverX(runtime: HomeFeedRuntimeState): Boolean =
+    synchronized(JOURNAL_TRANSACTION_LOCK) { write(X_PREFIX, runtime, allowRecovery = true) }
+
   private fun read(prefix: String, nowElapsedMs: Long): HomeFeedStatus {
     if (HomeFeedStatusFailureRegistry.isFailed(prefix)) return failureStatus()
     val values = try {

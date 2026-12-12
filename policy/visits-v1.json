@@ -1,0 +1,8 @@
+[
+  {"visitMinutes":1,"restMinutes":5,"elapsedMs":59999,"active":true,"resting":false},
+  {"visitMinutes":1,"restMinutes":5,"elapsedMs":60000,"active":false,"resting":true},
+  {"visitMinutes":1,"restMinutes":5,"elapsedMs":360000,"active":false,"resting":false},
+  {"visitMinutes":5,"restMinutes":0,"elapsedMs":300000,"active":false,"resting":false},
+  {"visitMinutes":5,"restMinutes":1,"elapsedMs":900000,"active":false,"resting":false},
+  {"visitMinutes":15,"restMinutes":60,"elapsedMs":900000,"active":false,"resting":true}
+]

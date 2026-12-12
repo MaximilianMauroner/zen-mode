@@ -254,6 +254,6 @@ test('a second stored rule is a guard the save would drop, so it is refused', ()
 
 test('the reason names the mode change, so the screen can say why', () => {
   const rolling = [{ mode: 'rolling', allowanceMinutes: 5, windowMinutes: 60 }];
-  assert.match(appRuleLockRefusal(rolling, { mode: 'daily', minutes: 5 }), /already used/);
+  assert.match(appRuleLockRefusal(rolling, { mode: 'daily', minutes: 5 }), /Changing how the app is limited/);
   assert.match(appRuleLockRefusal(rolling, { mode: 'rolling', allowanceMinutes: 10, windowMinutes: 60 }), /looser/);
 });

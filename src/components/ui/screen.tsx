@@ -7,10 +7,10 @@ import { colors } from '@/theme/colors';
 import { metrics } from '@/theme/metrics';
 
 /** Scrolling page frame. Every screen shares the same width, gutter, and rhythm. */
-export function Screen({ children, refreshControl, edges = ['top'] }: { children: ReactNode; refreshControl?: ScrollViewProps['refreshControl']; edges?: Edge[] }) {
+export function Screen({ children, refreshControl, wide, edges = ['top'] }: { wide?: boolean; children: ReactNode; refreshControl?: ScrollViewProps['refreshControl']; edges?: Edge[] }) {
   return (
     <SafeAreaView className="flex-1 bg-night" edges={edges}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="mx-auto w-full max-w-xl gap-5 px-5 pb-14 pt-3" refreshControl={refreshControl}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName={`mx-auto w-full ${wide ? 'max-w-4xl' : 'max-w-xl'} gap-5 px-5 pb-14 pt-3`} refreshControl={refreshControl}>
         {children}
       </ScrollView>
     </SafeAreaView>

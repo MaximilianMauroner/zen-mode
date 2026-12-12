@@ -83,10 +83,10 @@ class MinuteQuantityOverlayTest {
     appOverlay.showAsk("com.android.chrome", "Chrome", listOf(1, 2), 0L, 90_000L, { chosen = it }, {}, {})
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
 
-    val starts = views().filterIsInstance<Button>().filter { it.isAttachedToWindow && it.text.contains(" min · until ") }.toList()
-    assertEquals(listOf("1 min", "2 min"), starts.map { it.text.toString().substringBefore(" · ") })
+    val starts = views().filterIsInstance<Button>().filter { it.isAttachedToWindow && it.text.contains(" · until ") }.toList()
+    assertEquals(listOf("1 min", "Use final 1:30"), starts.map { it.text.toString().substringBefore(" · ") })
     val capEndsAt = android.text.format.DateFormat.getTimeFormat(controller.get()).format(java.util.Date(90_000L))
-    assertEquals("2 min · until $capEndsAt", starts.last().text.toString())
+    assertEquals("Use final 1:30 · until $capEndsAt", starts.last().text.toString())
     starts.last().performClick()
     assertEquals(2, chosen)
   }

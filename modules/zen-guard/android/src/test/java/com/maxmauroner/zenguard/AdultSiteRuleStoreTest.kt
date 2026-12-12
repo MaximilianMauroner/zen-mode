@@ -40,19 +40,29 @@ class AdultSiteRuleStoreTest {
     store.add("example.com")
     listOf("", "[\"example.com\"", "{\"hosts\":[]}", "example.com").forEach { damaged ->
       preferences.edit().putString(CUSTOM_HOSTS, damaged).commit()
-      assertEquals(damaged, CustomHosts.Unreadable, store.customHosts())
+      assertEquals(damaged, CustomHosts.Unreadable(setOf("example.com")), store.customHosts())
     }
   }
 
   @Test fun `a list stored as the wrong type is unreadable`() {
     preferences.edit().putInt(CUSTOM_HOSTS, 3).commit()
-    assertEquals(CustomHosts.Unreadable, store.customHosts())
+    assertEquals(CustomHosts.Unreadable(emptySet()), store.customHosts())
   }
 
-  @Test fun `an unreadable list blocks every host`() {
+  @Test fun `a damaged list keeps built-in rules and leaves unrelated pages alone`() {
     assertFalse(AdultSitePolicy.isBlocked("example.org", store.customHosts()))
     preferences.edit().putString(CUSTOM_HOSTS, DAMAGED).commit()
-    assertTrue(AdultSitePolicy.isBlocked("example.org", store.customHosts()))
+    assertFalse(AdultSitePolicy.isBlocked("example.org", store.customHosts()))
+    assertTrue(AdultSitePolicy.isBlocked(AdultSiteCatalog.HOSTS.first(), store.customHosts()))
+  }
+
+  @Test fun `damaged list uses the last saved hosts including removals`() {
+    store.add("one.example")
+    store.add("two.example")
+    store.remove("one.example")
+    preferences.edit().putString(CUSTOM_HOSTS, DAMAGED).commit()
+    assertTrue(AdultSitePolicy.isBlocked("www.two.example", store.customHosts()))
+    assertFalse(AdultSitePolicy.isBlocked("one.example", store.customHosts()))
   }
 
   @Test fun `add and remove refuse to write over an unreadable list`() {

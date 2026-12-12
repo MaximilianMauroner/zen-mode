@@ -30,6 +30,7 @@ test('a late warm-up read cannot replace the lock shown after focus', async () =
     react: React,
     'react/jsx-runtime': jsxRuntime,
     'react-native': {
+      Platform: { OS: 'android' },
       Text: ({ accessibilityRole, children }) => React.createElement(accessibilityRole === 'header' ? 'h1' : 'span', {}, children),
       View: empty,
     },

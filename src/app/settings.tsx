@@ -48,10 +48,11 @@ export default function SettingsScreen() {
   const changeProtection = () => runAction(async () => {
     const fresh = await getZenGuardStatus();
     if (!fresh.available) return;
-    if (!await authorizeWeakening(fresh.protectionEnabled, 'pause protection', gate.request)) return;
-    const current = await getZenGuardStatus();
-    if (current.protectionEnabled !== fresh.protectionEnabled) throw new Error('Protection changed. Review it and try again.');
-    await setNativeProtectionEnabled(!current.protectionEnabled);
+    await authorizeWeakening(fresh.protectionEnabled, fresh.protectionEnabled ? 'pause protection' : 'resume protection', gate.request, async () => {
+      const current = await getZenGuardStatus();
+      if (current.protectionEnabled !== fresh.protectionEnabled) throw new Error('Protection changed. Review it and try again.');
+      await setNativeProtectionEnabled(!current.protectionEnabled);
+    });
     await refresh();
   });
 
@@ -85,7 +86,7 @@ export default function SettingsScreen() {
             accessibilityState={{ checked: status?.showRemainingTime === true, disabled }}
             disabled={disabled}
             value={status?.showRemainingTime === true}
-            onValueChange={(value) => runAction(async () => { await setShowRemainingTime(value); await refresh(); })}
+            onValueChange={(value) => runAction(async () => { await authorizeWeakening(false, 'change the countdown display', gate.request, () => setShowRemainingTime(value)); await refresh(); })}
             trackColor={{ false: colors.track, true: colors.accent }}
             thumbColor={status?.showRemainingTime ? colors.onAccent : colors.copy}
           />
@@ -100,7 +101,7 @@ export default function SettingsScreen() {
             { value: 'kids', label: 'Kids', detail: 'Show a friendly full screen.' },
             { value: 'focus', label: 'Focus', detail: 'Show the usual card.' },
           ] as const).map(({ value, label, detail }) => (
-            <ChoiceCard key={value} title={label} detail={detail} selected={status?.endScreen === value} disabled={disabled} onPress={() => runAction(async () => { await setEndScreen(value); await refresh(); })} />
+            <ChoiceCard key={value} title={label} detail={detail} selected={status?.endScreen === value} disabled={disabled} onPress={() => runAction(async () => { await authorizeWeakening(false, 'change the end screen', gate.request, () => setEndScreen(value)); await refresh(); })} />
           ))}
         </View>
       </View>
@@ -114,7 +115,7 @@ export default function SettingsScreen() {
           <Row label="Instagram Reels" {...getFeedPresentation(status, 'reels', loading)} />
           <Row label="Instagram home feed" {...getFeedPresentation(status, 'home', loading)} />
           <Row label="Instagram Explore" {...getFeedPresentation(status, 'explore', loading)} />
-          <Row label="X home feed" {...getFeedPresentation(status, 'xHome', loading)} />
+          <Row label={status?.allOfX ? "Time in X" : "X home feed"} {...getFeedPresentation(status, 'xHome', loading)} />
           <Row label="X videos" {...getFeedPresentation(status, 'xVideos', loading)} />
         </RowGroup>
       </View>

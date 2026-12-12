@@ -251,7 +251,7 @@ class AppRuleTimerServiceTest {
     AppLimitStore(context).apply { setLimit(APP, 1); addUsage(APP, 60_000L, wallNow()) }
     showAppWindows(APP)
     windowEvent(APP)
-    advance(Duration.ofSeconds(16))
+    advance(Duration.ofSeconds(6))
     assertEquals(2, shadowOf(controller.get()).globalActionsPerformed.size)
     assertEquals(1L, count(EnforcementReason.APP_LIMIT))
   }
@@ -726,14 +726,15 @@ class AppRuleTimerServiceTest {
     openApp(APP)
     showOverlayWindow(APP)
 
-    val longest = views().filterIsInstance<Button>().single { it.text.startsWith("5 min · until") }
+    val longest = views().filterIsInstance<Button>().single { it.text.startsWith("Use final 4:01") }
     val format = android.text.format.DateFormat.getTimeFormat(context)
     val capEndsAt = format.format(java.util.Date(wallNow() + 4 * 60_000L + 1_000L))
     assertTrue(capEndsAt != format.format(java.util.Date(wallNow() + 5 * 60_000L)))
-    assertEquals("5 min · until $capEndsAt", longest.text.toString())
+    assertEquals("Use final 4:01 · until $capEndsAt", longest.text.toString())
   }
 
   @Test fun `a visit that spends the daily cap ends on the limit card, not a new question`() {
+    advance(Duration.ofSeconds(6))
     AppLimitStore(context).setLimit(APP, 5)
     IntentAppStore(context).setIntent(APP, 5, 0)
     openApp(APP)
@@ -1364,14 +1365,11 @@ class AppRuleTimerServiceTest {
     assertEquals(0L, IntentAppStore(context).cooldownRemainingMs(APP, wallNow()))
 
     showAppWindows(APP)
-    advance(Duration.ofSeconds(2))
+    advance(Duration.ofSeconds(8))
     assertFalse(visitDeadline().isPending)
-    assertNull(overlay().requestedPackage())
-
-    advance(Duration.ofSeconds(6))
     assertEquals(AppRuleOverlayMode.COOLDOWN, overlay().mode)
     val cooldownMs = IntentAppStore(context).cooldownRemainingMs(APP, wallNow())
-    assertTrue("The visit end uses the completion time, not the missed expiry: $cooldownMs", cooldownMs > 55_000L)
+    assertTrue("Rest starts at the selected stop: $cooldownMs", cooldownMs in 49_000L..52_000L)
   }
 
   @Test fun `a timed deadline acts on the app in front when it runs`() {
@@ -1391,7 +1389,7 @@ class AppRuleTimerServiceTest {
     advance(Duration.ofMillis(20))
     assertEquals(AppRuleOverlayMode.COOLDOWN, overlay().mode)
     val cooldownMs = IntentAppStore(context).cooldownRemainingMs(APP, wallNow())
-    assertTrue("The visit ends when its app returns: $cooldownMs", cooldownMs > 59_500L)
+    assertTrue("Rest includes time away: $cooldownMs", cooldownMs in 58_000L..59_100L)
   }
 
   @Test fun `global pause cancels a pending timed visit`() {
@@ -1526,6 +1524,7 @@ class AppRuleTimerServiceTest {
   }
 
   @Test fun `an untouched app visit reaches its daily budget without a new event`() {
+    advance(Duration.ofSeconds(6))
     val daily = AppLimitStore(context)
     daily.setLimit(APP, 1)
     showAppWindows(APP)
@@ -1601,6 +1600,72 @@ class AppRuleTimerServiceTest {
     advance(Duration.ofSeconds(61))
     assertNull(overlay().requestedPackage())
     assertEquals(0L, IntentAppStore(context).cooldownRemainingMs(APP, wallNow()))
+  }
+
+  @Test fun `daily clock stops when the screen turns off`() {
+    advance(Duration.ofSeconds(6))
+    val store = AppLimitStore(context)
+    store.setLimit(APP, 10)
+    showAppWindows(APP)
+    windowEvent(APP)
+    advance(Duration.ofSeconds(1))
+    turnScreenOff()
+    advance(Duration.ofSeconds(24))
+    assertEquals(1_000L, store.usageToday(wallNow())[APP])
+  }
+
+  @Test fun `only the part after midnight belongs to the new day`() {
+    val store = AppLimitStore(context)
+    store.setLimit(APP, 10)
+    showAppWindows(APP)
+    windowEvent(APP)
+    advance(Duration.ofSeconds(15))
+    assertEquals(10_000L, store.usageToday(wallNow())[APP])
+  }
+
+  @Test fun `the final second of a daily cap blocks at the displayed deadline`() {
+    advance(Duration.ofMillis(15100))
+    val store = AppLimitStore(context)
+    store.setLimit(APP, 1)
+    store.addUsage(APP, 59_000L, wallNow())
+    IntentAppStore(context).setIntent(APP, 1, 1)
+    openApp(APP)
+    showOverlayWindow(APP)
+    views().filterIsInstance<Button>().single { it.text.startsWith("Use final 0:01") }.performClick()
+    showAppWindows(APP)
+    advance(Duration.ofMillis(1050))
+    assertEquals(AppRuleOverlayMode.LIMIT, overlay().mode)
+    assertEquals(60_000L, store.usageToday(wallNow())[APP])
+  }
+
+  @Test fun `a ten minute absence includes a one minute rest`() {
+    startTimedVisit()
+    showAppWindows(OTHER_APP)
+    windowEvent(OTHER_APP)
+    advance(Duration.ofMinutes(10))
+    openApp(APP)
+    assertEquals(AppRuleOverlayMode.ASK, overlay().mode)
+  }
+
+  @Test fun `a five minute X break takes precedence over offering a second timed visit`() {
+    val x = "com.twitter.android"
+    ZenGuardPreferences(context).apply { useAllOfX(); xHomeMinutes = 5 }
+    IntentAppStore(context).setIntent(x, 5, 0)
+    openApp(x)
+    showOverlayWindow(x)
+    views().filterIsInstance<Button>().single { it.text.startsWith("5 min · until") }.performClick()
+    showAppWindows(x)
+    windowEvent(x)
+    advance(Duration.ofMillis(300_100))
+    assertNull(overlay().requestedPackage())
+    assertTrue(siteButton(R.string.zen_guard_leave_x)?.isAttachedToWindow == true)
+    showAppWindows(OTHER_APP)
+    windowEvent(OTHER_APP)
+    showAppWindows(x)
+    windowEvent(x)
+    advance(Duration.ofMillis(50))
+    assertNull(overlay().requestedPackage())
+    assertTrue(siteButton(R.string.zen_guard_leave_x)?.isAttachedToWindow == true)
   }
 
   private fun startTimedVisit() {

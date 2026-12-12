@@ -44,10 +44,10 @@ class XBreakOverlayTimerTest {
     overlay.show(5, deadline) { attached++ }
     assertEquals(0, attached)
     advance(Duration.ofMillis(20))
-    assertTrue(texts().contains("Home available again in 0:03"))
+    assertTrue(texts().contains("X available again in 0:03"))
     assertEquals(1, attached)
     advance(Duration.ofSeconds(1))
-    assertTrue(texts().contains("Home available again in 0:02"))
+    assertTrue(texts().contains("X available again in 0:02"))
     overlay.show(5, deadline) { attached++ }
     assertEquals(1, attached)
     advance(Duration.ofSeconds(3))
@@ -59,7 +59,7 @@ class XBreakOverlayTimerTest {
     overlay.showUnavailable()
     advance(Duration.ofMillis(20))
     assertTrue(overlay.isShowing)
-    assertFalse(texts().any { it.startsWith("Home available again in") })
+    assertFalse(texts().any { it.startsWith("X available again in") })
     advance(Duration.ofSeconds(5))
     assertTrue(overlay.isShowing)
     assertEquals(0, expired)

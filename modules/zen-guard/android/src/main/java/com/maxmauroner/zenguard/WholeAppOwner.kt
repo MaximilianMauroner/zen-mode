@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -19,6 +18,8 @@ internal class WholeAppOwner(
   private val canEnforce: () -> Boolean,
   private val onForegroundChanged: (String) -> Unit,
   private val onCardAttached: () -> Unit,
+  private val breakDue: (String) -> Boolean,
+  private val observeAfterRelease: (String) -> Unit,
   private val onRelease: (String, AccessibilityNodeInfo) -> Unit,
 ) {
   internal var appRuleWallClock: () -> Long = System::currentTimeMillis
@@ -52,18 +53,15 @@ internal class WholeAppOwner(
   private var closingPackage: String? = null
   private var timedEndPackage: String? = null
 
-  /**
-   * Banks foreground time every [USAGE_TICK_MS] so a long uninterrupted session
-   * still trips its budget. Window events alone are not enough: an app the user
-   * simply sits in emits nothing.
-   */
+  /** Checkpoint foreground use. The budget and visit deadlines run independently. */
   private val usageTicker = object : Runnable {
     override fun run() {
-      if (canEnforce()) {
+      if (canEnforce() && isScreenInteractive) {
         confirmTaskbarVisitForeground()
         usageTracker.tick(SystemClock.elapsedRealtime())?.let(::bankUsage)
         enforceAppLimits(currentForegroundPackage)
         enforceIntentSession()
+        scheduleBudgetDeadline()
       }
       usageHandler.postDelayed(this, USAGE_TICK_MS)
     }
@@ -85,11 +83,59 @@ internal class WholeAppOwner(
   }
 
   fun start() {
+    intentSessions.reset()
+    intentStore.restoreGrants(intentSessions, SystemClock.elapsedRealtime(), appRuleWallClock())
+    usageHandler.removeCallbacks(usageTicker)
     usageHandler.postDelayed(usageTicker, USAGE_TICK_MS)
   }
 
-  fun bankSettingsForeground(packageName: String) {
+  private val budgetDeadline = DeadlineTask(Handler(Looper.getMainLooper())) {
+    if (canEnforce() && isScreenInteractive && !hasRequestedCard) {
+      bankPendingUsage()
+      if (!enforceAppLimits(currentForegroundPackage)) scheduleBudgetDeadline()
+    }
+    DeadlineDecision.Complete
+  }
+
+  private fun trackUsage(packageName: String?) {
     usageTracker.onForeground(packageName, SystemClock.elapsedRealtime())?.let(::bankUsage)
+    scheduleBudgetDeadline(packageName)
+  }
+
+  private fun scheduleBudgetDeadline(packageName: String? = currentForegroundPackage) {
+    budgetDeadline.cancel()
+    if (packageName == null || !::appRuleSafety.isInitialized || appRuleSafety.isExempt(packageName)) return
+    val elapsed = SystemClock.elapsedRealtime()
+    if (usageTracker.pendingUsageMs(packageName, elapsed) == null) return
+    val remaining = budgetRemainingMs(packageName, elapsed) ?: return
+    if (remaining <= 0L) return
+    val midnight = millisUntilLocalMidnight(appRuleWallClock()).coerceAtLeast(1L)
+    budgetDeadline.scheduleAt(elapsed + minOf(remaining, midnight))
+  }
+
+  fun pauseForeground() {
+    trackUsage(null)
+    currentForegroundPackage = null
+  }
+
+  fun resumeForeground() {
+    val foreground = service.focusedApplication()?.packageName?.toString() ?: return
+    if (!canEnforce() || appRuleSafety.isExempt(foreground)) return
+    currentForegroundPackage = foreground
+    if (!enforceAppLimits(foreground)) handleIntentForeground(foreground)
+    if (!hasRequestedCard) trackUsage(foreground)
+  }
+
+  fun onExternalBlock(blocked: Boolean) {
+    if (blocked) {
+      pauseForeground()
+    } else if (currentForegroundPackage == null && !hasRequestedCard) {
+      resumeForeground()
+    }
+  }
+
+  fun bankSettingsForeground(packageName: String) {
+    trackUsage(packageName)
   }
 
   val hasRequestedCard: Boolean
@@ -102,14 +148,14 @@ internal class WholeAppOwner(
    */
   fun trackForegroundApp(event: AccessibilityEvent): Boolean {
     confirmTaskbarVisitForeground()
-    if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return false
+    if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || !isScreenInteractive) return false
 
-    var packageName = event.packageName?.toString() ?: return false
+    var packageName = service.focusedApplication()?.packageName?.toString() ?: event.packageName?.toString() ?: return false
     if (closingPackage == packageName) return true
     closingPackage = null
     val blockedPackage = appRuleOverlay.requestedPackage()
     if (blockedPackage != null) {
-      if (packageName == service.packageName) return false
+      if (event.packageName?.toString() == service.packageName) return false
       // A keyboard or system window is not a switch away from the app under our overlay.
       packageName = foregroundAppPackage() ?: return false
     }
@@ -117,16 +163,14 @@ internal class WholeAppOwner(
     stats.clearKeyIfDifferent(EnforcementReason.ROLLING_LIMIT, packageName)
     stats.clearKeyIfDifferent(EnforcementReason.TIMED_VISIT, packageName)
     stats.clearKeyIfDifferent(EnforcementReason.EARNED_TIME, packageName)
-    if (appRuleOverlay.requestedPackage() == null) {
-      usageTracker.onForeground(packageName, SystemClock.elapsedRealtime())?.let(::bankUsage)
-    }
+    if (currentForegroundPackage != packageName) trackUsage(null)
     onForegroundChanged(packageName)
     currentForegroundPackage = packageName
     if (enforceAppLimits(packageName)) return true
     if (packageName != service.packageName) {
       handleIntentForeground(packageName)
-      if (blockedPackage != null && appRuleOverlay.requestedPackage() == null) {
-        usageTracker.onForeground(packageName, SystemClock.elapsedRealtime())?.let(::bankUsage)
+      if (appRuleOverlay.requestedPackage() == null) {
+        trackUsage(packageName)
       }
       scheduleAppRuleRefresh()
     }
@@ -137,7 +181,11 @@ internal class WholeAppOwner(
 
   fun remainingTimeMs(packageName: String, nowElapsedMs: Long): Long? {
     val visitRemaining = intentSessions.remainingMs(packageName, nowElapsedMs).takeIf { it > 0L }
-    val pending = usageTracker.pendingUsageMs(packageName, nowElapsedMs) ?: return visitRemaining
+    return listOfNotNull(visitRemaining, budgetRemainingMs(packageName, nowElapsedMs)).minOrNull()
+  }
+
+  private fun budgetRemainingMs(packageName: String, nowElapsedMs: Long): Long? {
+    val pending = usageTracker.pendingUsageMs(packageName, nowElapsedMs) ?: return null
     val nowWallMs = appRuleWallClock()
     val dailyRemaining = appLimits.leftTodayMs(packageName, nowWallMs)
     val rollingRemaining = rollingLimits.enforcedRules()[packageName]?.let { rule ->
@@ -147,7 +195,6 @@ internal class WholeAppOwner(
       service.packageManager.getLaunchIntentForPackage(it.habitPackage) != null
     }?.let { earnedTime.balanceMs(packageName) }
     return listOfNotNull(
-      visitRemaining,
       dailyRemaining?.minus(pending),
       rollingRemaining?.minus(pending),
       earnedRemaining?.minus(pending),
@@ -159,7 +206,13 @@ internal class WholeAppOwner(
     if (::appRuleSafety.isInitialized && appRuleSafety.isExempt(attribution.packageName)) return
     val nowWallMs = appRuleWallClock()
     if (appLimits.enforcedLimits().containsKey(attribution.packageName)) {
-      appLimits.addUsage(attribution.packageName, attribution.durationMs, nowWallMs)
+      var cursor = nowWallMs - attribution.durationMs
+      while (cursor < nowWallMs) {
+        val slice = minOf(millisUntilLocalMidnight(cursor).coerceAtLeast(1L), nowWallMs - cursor)
+        val charge = minOf(slice, appLimits.leftTodayMs(attribution.packageName, cursor) ?: 0L)
+        if (charge > 0) appLimits.addUsage(attribution.packageName, charge, cursor)
+        cursor += slice
+      }
     }
     if (rollingLimits.enforcedRules().containsKey(attribution.packageName)) {
       rollingLimits.addUsage(attribution.packageName, attribution.durationMs, nowWallMs)
@@ -183,7 +236,15 @@ internal class WholeAppOwner(
     }
     if (dailyAt == null) stats.reset(EnforcementReason.APP_LIMIT)
     if (rollingAt == null) stats.reset(EnforcementReason.ROLLING_LIMIT)
-    if (dailyAt == null && rollingAt == null) return enforceEarnedTime(packageName)
+    if (dailyAt == null && rollingAt == null) {
+      if (enforceEarnedTime(packageName)) return true
+      if (!breakDue(packageName)) return false
+      endExpiredIntentSession(packageName)
+      trackUsage(null)
+      if (hasRequestedCard) closeAppRuleOverlay()
+      observeAfterRelease(packageName)
+      return true
+    }
     stats.reset(EnforcementReason.EARNED_TIME)
 
     endExpiredIntentSession(packageName)
@@ -282,6 +343,7 @@ internal class WholeAppOwner(
     val launch = service.packageManager.getLaunchIntentForPackage(habitPackage)
     if (launch == null || !canEnforce()) return leaveAppRule()
     closeAppRuleOverlay()
+    budgetDeadline.cancel()
     usageTracker.reset()
     currentForegroundPackage = null
     try {
@@ -297,7 +359,7 @@ internal class WholeAppOwner(
       ?: service.rootInActiveWindow?.packageName?.toString()?.takeIf { it != service.packageName }
 
   private fun pauseAppRuleUsage() {
-    usageTracker.onForeground(null, SystemClock.elapsedRealtime())?.let(::bankUsage)
+    trackUsage(null)
     onCardAttached()
   }
 
@@ -346,12 +408,12 @@ internal class WholeAppOwner(
       currentForegroundPackage = foreground
       if (!enforceAppLimits(foreground)) handleIntentForeground(foreground)
       if (appRuleOverlay.requestedPackage() == null) {
-        usageTracker.onForeground(foreground, SystemClock.elapsedRealtime())?.let(::bankUsage)
+        trackUsage(foreground)
       }
     } else if (!enforceAppLimits(blockedPackage)) {
       handleIntentForeground(blockedPackage)
       if (appRuleOverlay.requestedPackage() == null) {
-        usageTracker.onForeground(blockedPackage, SystemClock.elapsedRealtime())
+        trackUsage(blockedPackage)
       }
     }
     return if (appRuleOverlay.requestedPackage() == null) {
@@ -422,8 +484,7 @@ internal class WholeAppOwner(
 
   private fun endExpiredIntentSession(packageName: String) {
     if (intentSessions.isActive(packageName, SystemClock.elapsedRealtime())) return
-    if (intentSessions.end(packageName)) {
-      intentStore.recordSessionEnd(packageName, appRuleWallClock())
+    if (endSession(packageName)) {
       stats.reset(EnforcementReason.TIMED_VISIT)
     }
   }
@@ -442,19 +503,24 @@ internal class WholeAppOwner(
     if (enforceAppLimits(packageName)) return
     val wallNow = appRuleWallClock()
     if (intentStore.cooldownRemainingMs(packageName, wallNow) > 0L) return
+    val revision = AppPolicies.visitRevision(packageName)
     val rule = intentStore.enforcedIntents()[packageName] ?: return
     val longest = visitChoices(rule.sessionMinutes, appLimits.minutesLeftToday(packageName, wallNow)).lastOrNull() ?: return
+    val duration = minOf(minOf(minutes, longest) * 60_000L, appLimits.leftTodayMs(packageName, wallNow) ?: Long.MAX_VALUE)
+    val expiresAt = SystemClock.elapsedRealtime() + duration
+    if (!intentStore.saveGrant(packageName, expiresAt, wallNow + duration, watchOneVideo, revision)) return
     if (appWindow == null) {
-      if (!canEnforce() || !isScreenInteractive) return
+      if (!canEnforce() || !isScreenInteractive) return intentStore.cancelGrant(packageName)
       closeAppRuleOverlay()
     } else if (!releaseAppRuleOverlay(packageName)) {
-      return
+      return intentStore.cancelGrant(packageName)
     }
-    intentSessions.grant(packageName, minOf(minutes, longest), SystemClock.elapsedRealtime(), watchOneVideo)
+    intentSessions.grantUntil(packageName, expiresAt, watchOneVideo, revision)
+    if (appWindow != null) observeAfterRelease(packageName)
     if (appWindow == null) {
       taskbarVisitAwaitingForeground = packageName
     } else {
-      usageTracker.onForeground(packageName, SystemClock.elapsedRealtime())
+      trackUsage(packageName)
     }
     scheduleIntentDeadline(packageName)
     if (watchOneVideo && !observeYouTubeVisit()) {
@@ -488,7 +554,7 @@ internal class WholeAppOwner(
     val now = SystemClock.elapsedRealtime()
     if (!intentSessions.isActive(pending, now)) return
     currentForegroundPackage = pending
-    usageTracker.onForeground(pending, now)?.let(::bankUsage)
+    trackUsage(pending)
   }
 
   fun observeYouTubeVisit(): Boolean {
@@ -513,6 +579,7 @@ internal class WholeAppOwner(
   private fun leaveAppRule(packageName: String?, preserveStats: Boolean = false) {
     closeAppRuleOverlay(preserveStats)
     if (!canEnforce()) return
+    budgetDeadline.cancel()
     usageTracker.reset()
     taskbarVisitAwaitingForeground = null
     if (!preserveStats) currentForegroundPackage = null
@@ -531,11 +598,17 @@ internal class WholeAppOwner(
     finishIntentSession(packageName)
   }
 
+  private fun endSession(packageName: String): Boolean {
+    val end = intentSessions.deadline(packageName) ?: return false
+    val lateness = (SystemClock.elapsedRealtime() - end).coerceAtLeast(0L)
+    intentStore.recordSessionEnd(packageName, appRuleWallClock() - lateness)
+    return intentSessions.end(packageName)
+  }
+
   private fun finishIntentSession(packageName: String) {
-    if (!intentSessions.end(packageName)) return
+    if (!endSession(packageName)) return
     if (packageName == YOUTUBE_PACKAGE) youtubePlaybackCheck.cancel()
     visitDeadline.cancel()
-    intentStore.recordSessionEnd(packageName, appRuleWallClock())
     stats.reset(EnforcementReason.TIMED_VISIT)
     bankPendingUsage()
     if (!enforceAppLimits(packageName) &&
@@ -556,7 +629,7 @@ internal class WholeAppOwner(
   }
 
   fun enterSettings() {
-    usageTracker.reset()
+    trackUsage(null)
     taskbarVisitAwaitingForeground = null
     currentForegroundPackage = null
     closingPackage = null
@@ -564,6 +637,7 @@ internal class WholeAppOwner(
   }
 
   fun disable() {
+    budgetDeadline.cancel()
     usageTracker.reset()
     taskbarVisitAwaitingForeground = null
     currentForegroundPackage = null
@@ -580,18 +654,19 @@ internal class WholeAppOwner(
   }
 
   fun stopUsageAndCloseCard() {
+    pauseForeground()
     usageHandler.removeCallbacksAndMessages(null)
     closeAppRuleOverlay()
   }
 
   private val isScreenInteractive: Boolean
-    get() = service.getSystemService(PowerManager::class.java)?.isInteractive == true
+    get() = service.interactiveAndUnlocked()
 
   private companion object {
     const val PIXEL_LAUNCHER = "com.google.android.apps.nexuslauncher"
     const val YOUTUBE_PACKAGE = "com.google.android.youtube"
     const val YOUTUBE_PLAYBACK_CHECK_MS = 1_000L
-    const val USAGE_TICK_MS = 15_000L
+    const val USAGE_TICK_MS = 5_000L
     const val APP_RULE_REFRESH_MS = 1_000L
   }
 }

@@ -52,10 +52,11 @@ function fixture() {
     const exports = {};
     const imports = {
       react: state.hooks,
+      '@/features/protection/native': { getInstalledApps: async () => [app] },
       'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' },
       'react-native': { ...nativeViews, Platform: { OS: 'android' } },
       'react-native-reanimated': { useReducedMotion: () => true },
-      'expo-router': { useNavigation: () => ({ isFocused: () => true }), router: {} },
+      'expo-router': { useLocalSearchParams: () => ({}), useNavigation: () => ({ isFocused: () => true }), router: {} },
       'expo-router/js-top-tabs': { TopTabs: { Screen: 'TopTabs.Screen' } },
       '@/features/protection/control-state': controlState,
       '@/features/protection/use-protection-read': { useScreenRead: () => ({ read, refresh() {} }) },
@@ -87,22 +88,22 @@ function fixture() {
   };
 }
 
-test('an accepted picker selection opens that app and clears the query', () => {
+test('an accepted picker selection opens that app and clears the query', async () => {
   const view = fixture();
-  view.open();
+  await view.open();
   view.input().props.onChangeText('fire');
   view.row().props.onPress();
   assert.equal(view.pickerProps().visible, false);
   const header = find(view.screen(), (node) => node.props?.title === 'Firefox');
   assert.ok(header, 'the selected app editor is visible');
   header.props.onBack();
-  view.open();
+  await view.open();
   assert.equal(view.input().props.value, '');
 });
 
-test('a tap rejected during refresh keeps the picker and query until selection is allowed', () => {
+test('a tap rejected during refresh keeps the picker and query until selection is allowed', async () => {
   const view = fixture();
-  view.open();
+  await view.open();
   view.input().props.onChangeText('fire');
   view.refresh(true);
   const row = view.row();
@@ -120,12 +121,12 @@ test('a tap rejected during refresh keeps the picker and query until selection i
   assert.ok(find(view.screen(), (node) => node.props?.title === 'Firefox'));
 });
 
-test('closing the picker without selecting keeps the query on reopen', () => {
+test('closing the picker without selecting keeps the query on reopen', async () => {
   const view = fixture();
-  view.open();
+  await view.open();
   view.input().props.onChangeText('fire');
   view.pickerProps().onClose();
   assert.equal(view.pickerProps().visible, false);
-  view.open();
+  await view.open();
   assert.equal(view.input().props.value, 'fire');
 });

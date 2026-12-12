@@ -4,6 +4,21 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class XGuardStateMachineTest {
+  @Test fun `navigation cannot grant more X time and breaks take priority over a video swipe`() {
+    val policy = XGuardStateMachine()
+    val settings = XSettings(allScreens = true)
+    policy.next(XSurface.UNKNOWN, 0, settings)
+    for (second in 1..299) {
+      val surface = if (second < 240) XSurface.HOME else XSurface.VIDEO
+      policy.next(surface, second * 1000L, settings)
+      assertEquals(second * 1000L, policy.homeRuntimeState(second * 1000L).usedMs)
+    }
+    assertEquals(XAction.HOME_BREAK, policy.next(XSurface.VIDEO, 300_000, settings, true))
+    for (surface in XSurface.entries) assertEquals(XAction.HOME_BREAK, policy.next(surface, 301_000, settings))
+    assertEquals(XAction.NONE, policy.next(XSurface.POST, 3_900_000, settings))
+    assertEquals(0L, policy.homeRuntimeState(3_900_000).usedMs)
+  }
+
   @Test fun `opening a post pauses Home time without resetting the allowance`() {
     val guard = XGuardStateMachine()
     val settings = XSettings(homeAllowanceMs = 300_000L)

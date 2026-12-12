@@ -1,0 +1,85 @@
+package com.maxmauroner.zenguard
+
+import android.provider.Settings
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class VisitRecoveryTest {
+  private val app = "guarded"
+  private val context get() = RuntimeEnvironment.getApplication()
+  private fun boot(count: Int) = Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, count)
+
+  @Test fun crossingMidnightInBothDirectionsPreservesBothDays() {
+    val store = AppLimitStore(context)
+    val today = 1_800_000_000_000L
+    val tomorrow = today + 86_400_000L
+    store.addUsage(app, 42_000, today)
+    store.addUsage(app, 8_000, tomorrow)
+    assertEquals(42_000L, store.usageToday(today)[app])
+    store.addUsage(app, 5_000, today)
+    assertEquals(47_000L, store.usageToday(today)[app])
+    assertEquals(8_000L, store.usageToday(tomorrow)[app])
+  }
+
+  @Test fun replacingAVisitInvalidatesThePreviousGrantEvenAfterRestart() {
+    val name = "replaced.app"
+    val store = IntentAppStore(context)
+    val sessions = IntentSessionTracker()
+    val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    fun replace(revision: Int, rule: String) {
+      worker.submit {
+        AppPolicies.replace(context, """[{"packageName":"$name","revision":$revision,"rule":$rule}]""")
+      }.get()
+    }
+    try {
+      replace(0, """{"mode":"visit","sessionMinutes":60,"cooldownMinutes":0}""")
+      boot(7)
+      assertTrue(store.saveGrant(name, 3_600_000, 4_000_000, false))
+      sessions.grantUntil(name, 3_600_000)
+      assertTrue(sessions.isActive(name, 1_000))
+      replace(1, "null")
+      replace(2, """{"mode":"visit","sessionMinutes":1,"cooldownMinutes":5}""")
+
+      assertFalse(sessions.isActive(name, 2_000))
+      assertNull(sessions.deadline(name))
+      assertNull(store.visitEnd(name, 402_000))
+      val restored = IntentSessionTracker()
+      store.restoreGrants(restored, 2_000, 402_000)
+      assertFalse(restored.isActive(name, 2_000))
+    } finally {
+      worker.shutdownNow()
+    }
+  }
+
+  @Test fun activeVisitIgnoresWallClockChangesWithinOneBoot() {
+    boot(7)
+    IntentAppStore(context).apply {
+      setIntent(app, 5, 1)
+      assertTrue(saveGrant(app, 310_000, 900_000, false))
+    }
+    val sessions = IntentSessionTracker()
+    IntentAppStore(context).restoreGrants(sessions, 70_000, 200_000)
+    assertEquals(240_000L, sessions.remainingMs(app, 70_000))
+  }
+
+  @Test fun rebootDoesNotResetTheVisitOrMoveRestToTheReturnTime() {
+    boot(7)
+    val store = IntentAppStore(context)
+    store.setIntent(app, 5, 1)
+    assertTrue(store.saveGrant(app, 310_000, 900_000, false))
+    boot(8)
+    val sessions = IntentSessionTracker()
+    store.restoreGrants(sessions, 2_000, 895_000)
+    assertEquals(5_000L, sessions.remainingMs(app, 2_000))
+    store.restoreGrants(IntentSessionTracker(), 40_000, 933_000)
+    assertEquals(27_000L, store.cooldownRemainingMs(app, 933_000))
+    assertNull(store.visitEnd(app, 933_000))
+    assertEquals(0L, store.cooldownRemainingMs(app, 1_000_000))
+  }
+}

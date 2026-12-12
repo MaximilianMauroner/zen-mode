@@ -314,6 +314,68 @@ class XServiceBehaviorTest {
     assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
   }
 
+  @Test fun `all screens spend one X allowance without observation and cannot refund time`() {
+    ZenGuardPreferences(context).apply {
+      useAllOfX()
+      xHomeMinutes = 5
+      xObservationMode = true
+      showRemainingTime = true
+    }
+    for ((id, seconds) in listOf("scaffold_home_tabbed" to 90L, "VideoTab" to 60L,
+      "Messages" to 60L, "Search" to 30L, "PostDetail" to 60L)) {
+      showRoot(node(X, id))
+      deliver(X)
+      advanceSeconds(seconds)
+      if (id == "VideoTab") {
+        assertEquals(150_000L, storedHome().usedMs)
+        shadowOf(context.getSystemService(PowerManager::class.java)).setIsInteractive(false)
+        context.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        shadowOf(Looper.getMainLooper()).idle()
+        val atScreenOff = storedHome().usedMs
+        advanceSeconds(120)
+        assertEquals(atScreenOff, storedHome().usedMs)
+        shadowOf(context.getSystemService(PowerManager::class.java)).setIsInteractive(true)
+      }
+    }
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+    assertEquals(1L, homeStops())
+    val deadline = storedHome().blockedUntilElapsedMs
+    assertEquals(HomeFeedLockoutState.ACTIVE, storedHome().lockoutState)
+    controller.destroy()
+    connectService()
+    showRoot(node(X, "UnknownLayout"))
+    deliver(X)
+    advanceSeconds(1)
+    assertEquals(deadline, storedHome().blockedUntilElapsedMs)
+    assertTrue(leaveButton().isShown)
+  }
+
+  @Test fun `a failed checkpoint cannot refund X time on the next video event`() {
+    ZenGuardPreferences(context).useAllOfX()
+    showRoot(node(X, "VideoTab"))
+    deliver(X)
+    advanceSeconds(15)
+    HomeFeedStatusFailureRegistry.markFailed("x")
+    advanceSeconds(5)
+    assertEquals(HomeFeedStorageState.UNAVAILABLE, storedHome().storageState)
+    deliver(X)
+    assertEquals(20_000L, storedHome().usedMs)
+    assertTrue(overlayViews().isEmpty())
+    advanceSeconds(40)
+    assertEquals(HomeFeedLockoutState.ACTIVE, storedHome().lockoutState)
+  }
+
+  @Test fun `a missing X journal on restart cannot grant a fresh allowance`() {
+    ZenGuardPreferences(context).useAllOfX()
+    controller.destroy()
+    HomeFeedStatusFailureRegistry.markFailed("x")
+    connectService()
+    showRoot(node(X, "Messages"))
+    deliver(X)
+    assertEquals(HomeFeedLockoutState.UNKNOWN, storedHome().lockoutState)
+    assertTrue(leaveButton().isShown)
+  }
+
   private fun node(packageName: String, viewId: String = ""): AccessibilityNodeInfo =
     AccessibilityNodeInfo.obtain().apply {
       this.packageName = packageName

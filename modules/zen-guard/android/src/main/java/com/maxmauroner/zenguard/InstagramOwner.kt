@@ -7,6 +7,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import java.util.ArrayDeque
 import org.json.JSONObject
 
@@ -140,11 +141,18 @@ internal class InstagramOwner(
 
   fun observe(event: AccessibilityEvent?, observedRoot: AccessibilityNodeInfo? = service.rootInActiveWindow) {
     observedReelsPager = false
-    val root = observedRoot ?: return
-    // While our accessibility overlay is attached, Android can still deliver queued Instagram
-    // events even though service.rootInActiveWindow points at the overlay (or another transient window).
-    // Never classify that tree as Instagram UNKNOWN and erase the DM provenance underneath it.
-    if (root.packageName?.toString() != INSTAGRAM_PACKAGE) return
+    // A link can change Instagram while Android still reports our blocker as the active root.
+    val root = if (isBlocking && observedRoot?.packageName?.toString() == service.packageName) {
+      service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root
+    } else {
+      observedRoot
+    } ?: return
+    if (root.packageName?.toString() != INSTAGRAM_PACKAGE) {
+      if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
+        service.windows.any { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName != null }
+      ) observeOtherApp(event)
+      return
+    }
     val nodes = snapshotNodeSignals(root)
     val detection = InstagramDetector.detect(nodes)
     runCatching {
@@ -278,7 +286,7 @@ internal class InstagramOwner(
     publishHomeStatus()
   }
 
-  val isBlocking: Boolean get() = intervention.isShowing
+  val isBlocking: Boolean get() = ::intervention.isInitialized && intervention.isShowing
 
   fun remainingTimeMs(nowElapsedMs: Long): Long? {
     if (preferences.instagramObservationMode || isBlocking) return null

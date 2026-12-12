@@ -3,7 +3,6 @@ package com.maxmauroner.zenguard
 import android.accessibilityservice.AccessibilityService
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -17,14 +16,21 @@ internal class XOwner(
   private val service: AccessibilityService,
   private val stats: InterventionStats,
   private val canEnforce: () -> Boolean,
+  private val cardVisible: () -> Boolean,
+  private val onBlock: (Boolean) -> Unit,
 ) {
   private lateinit var preferences: ZenGuardPreferences
   private lateinit var homeFeedStatusStore: HomeFeedStatusStore
   private val policy = XGuardStateMachine()
   private var storageAvailable = true
   private var lastPublishedRuntime: HomeFeedRuntimeState? = null
+  private var checkpoint: HomeFeedRuntimeState? = null
   private lateinit var overlay: XBreakOverlay
   private val handler by lazy { Handler(Looper.getMainLooper()) }
+  private val deadline = DeadlineTask(handler) {
+    observe(null)
+    DeadlineDecision.Complete
+  }
   private val ticker = object : Runnable {
     override fun run() {
       observe(null)
@@ -35,6 +41,8 @@ internal class XOwner(
   fun restore(preferences: ZenGuardPreferences, homeFeedStatusStore: HomeFeedStatusStore, nowElapsedMs: Long) {
     this.preferences = preferences
     this.homeFeedStatusStore = homeFeedStatusStore
+    checkpoint = null
+    lastPublishedRuntime = null
     val storedX = homeFeedStatusStore.x(nowElapsedMs)
     storageAvailable = storedX.storageState == HomeFeedStorageState.AVAILABLE
     policy.restore(
@@ -67,20 +75,25 @@ internal class XOwner(
         publishHomeStatus()
       },
     )
+    handler.removeCallbacks(ticker)
     handler.postDelayed(ticker, 1_000L)
+    if (preferences.allOfX) observe(null)
   }
 
   fun pause() = clearEnforcement(preserveHomeLockout = true)
 
-  fun disable() = clearEnforcement()
+  fun disable() = clearEnforcement(preserveHomeLockout = ::preferences.isInitialized && preferences.allOfX)
 
   fun screenOff(nowElapsedMs: Long) {
+    deadline.cancel()
     policy.pause(nowElapsedMs, readSettings())
   }
 
   fun destroy(protectionActive: Boolean) {
+    deadline.cancel()
     handler.removeCallbacksAndMessages(null)
     if (protectionActive) {
+      policy.pause(SystemClock.elapsedRealtime(), readSettings())
       publishHomeStatus()
     } else {
       disable()
@@ -89,6 +102,7 @@ internal class XOwner(
   }
 
   private fun clearEnforcement(preserveHomeLockout: Boolean = false) {
+    deadline.cancel()
     if (preserveHomeLockout && storageAvailable) {
       policy.pause(SystemClock.elapsedRealtime(), readSettings())
     } else {
@@ -100,39 +114,67 @@ internal class XOwner(
     publishHomeStatus()
   }
 
+  fun breakDue(): Boolean {
+    if (!::preferences.isInitialized || !preferences.allOfX || !preferences.xHomeEnabled) return false
+    val state = policy.homeRuntimeState(SystemClock.elapsedRealtime())
+    return state.lockoutState != HomeFeedLockoutState.NONE ||
+      state.storageState == HomeFeedStorageState.UNAVAILABLE || state.usedMs >= preferences.xHomeMinutes * 60_000L
+  }
+
   fun observe(event: AccessibilityEvent?) {
     if (!canEnforce()) { trace("enforcement_unavailable"); return }
     val nowMs = SystemClock.elapsedRealtime()
     var settings = readSettings()
-    if (!isScreenInteractive) {
+    if (!service.interactiveAndUnlocked() || cardVisible()) {
+      deadline.cancel()
+      if (overlay.isShowing) overlay.hide()
       trace("screen_off")
       policy.pause(nowMs, settings)
       publishHomeStatus()
       return
     }
     val activeRoot = service.rootInActiveWindow ?: run {
+      deadline.cancel()
       trace("root_missing")
       policy.markUnverifiableGap(nowMs, settings)
       publishHomeStatus()
       return
     }
-    val root = if (activeRoot.packageName?.toString() == X_PACKAGE) activeRoot else xRootUnderBreak(activeRoot)
+    val focused = if (settings.allScreens) service.focusedApplication() else activeRoot
+    val root = focused?.takeIf { it.packageName?.toString() == X_PACKAGE } ?: xRootUnderBreak(activeRoot)
     if (root == null) {
       trace("other_app")
       if (overlay.isShowing && service.windows.any { it.root?.packageName?.toString() == X_PACKAGE }) return
+      deadline.cancel()
+      if (overlay.isShowing) overlay.hide()
       policy.pause(nowMs, settings)
       publishHomeStatus()
       return
     }
-    val nodes = snapshotNodeSignals(root)
+    val nodes = if (settings.allScreens && event == null) emptyList() else snapshotNodeSignals(root, idsOnly = true)
     val surface = XDetector.detect(nodes)
     val pager = if (surface == XSurface.VIDEO) findXNode(root) { isXVideoPager(it) } else null
     if (surface == XSurface.HOME) preferences.recordXSignal(ZenGuardPreferences.X_HOME_SIGNAL)
     if (pager != null) preferences.recordXSignal(ZenGuardPreferences.X_VIDEO_SIGNAL)
-    if (preferences.xObservationMode) { trace("observation_mode", surface, nodes); clearEnforcement(); return }
+    if (preferences.xObservationMode && !settings.allScreens) { trace("observation_mode", surface, nodes); clearEnforcement(); return }
     settings = readSettings()
-    if (!storageAvailable && surface == XSurface.HOME && settings.homeEnabled && event != null) {
-      if (homeFeedStatusStore.recoverX(nowMs)) {
+    if (!storageAvailable && (settings.allScreens || surface == XSurface.HOME) && settings.homeEnabled && event != null) {
+      if (settings.allScreens) {
+        // Retry the failed checkpoint without billing the gap. A corrupt cold start
+        // has no trusted balance, so wait out a full break before granting time.
+        val recovery = lastPublishedRuntime?.copy(usageState = HomeFeedUsageState.PAUSED)
+          ?.normalizedAt(nowMs) ?: HomeFeedRuntimeState(
+            usedMs = 0L,
+            blockedUntilElapsedMs = null,
+            usageState = HomeFeedUsageState.UNKNOWN,
+            lockoutState = HomeFeedLockoutState.UNKNOWN,
+            capturedAtElapsedMs = nowMs,
+          )
+        if (homeFeedStatusStore.recoverX(recovery)) {
+          storageAvailable = true
+          policy.restore(recovery, nowMs)
+        }
+      } else if (homeFeedStatusStore.recoverX(nowMs)) {
         storageAvailable = true
         policy.recoverStorage(nowMs)
       }
@@ -149,6 +191,8 @@ internal class XOwner(
         ),
       )
     val action = policy.next(surface, nowMs, settings, advanced)
+    val remaining = remainingTimeMs(nowMs)
+    if (remaining != null && remaining > 0) deadline.scheduleAt(nowMs + remaining) else deadline.cancel()
     when (action) {
       XAction.HOME_BREAK -> {
         val lockoutDeadline = policy.homeRuntimeState(nowMs).blockedUntilElapsedMs
@@ -181,12 +225,13 @@ internal class XOwner(
           Toast.makeText(service, R.string.zen_guard_x_video_blocked, Toast.LENGTH_SHORT).show()
         }
       }
-      XAction.NONE -> if (surface != XSurface.UNKNOWN) {
+      XAction.NONE -> if (settings.allScreens || surface != XSurface.UNKNOWN) {
         overlay.hide()
         stats.reset(EnforcementReason.X_HOME)
       }
     }
-    publishHomeStatus(showUnavailableOnFailure = surface == XSurface.HOME && settings.homeEnabled)
+    publishHomeStatus(showUnavailableOnFailure = (settings.allScreens || surface == XSurface.HOME) && settings.homeEnabled)
+    if (settings.allScreens) onBlock(action == XAction.HOME_BREAK || action == XAction.HOME_UNAVAILABLE || overlay.isShowing)
     trace("evaluated", surface, nodes, action, pager != null, advanced, event?.eventType)
   }
 
@@ -244,15 +289,23 @@ internal class XOwner(
     return null
   }
 
-  private val isScreenInteractive: Boolean
-    get() = service.getSystemService(PowerManager::class.java)?.isInteractive == true
 
   fun publishHomeStatus(showUnavailableOnFailure: Boolean = false) {
     if (!::homeFeedStatusStore.isInitialized || !storageAvailable) return
     val nowElapsedMs = SystemClock.elapsedRealtime()
     val runtime = policy.homeRuntimeState(nowElapsedMs)
     lastPublishedRuntime = runtime
-    if (homeFeedStatusStore.recordX(runtime)) return
+    val previous = checkpoint
+    if (preferences.allOfX && previous != null &&
+      previous.usageState == runtime.usageState && previous.lockoutState == runtime.lockoutState &&
+      previous.blockedUntilElapsedMs == runtime.blockedUntilElapsedMs &&
+      runtime.usedMs >= previous.usedMs && runtime.usedMs - previous.usedMs < 5_000L &&
+      (runtime.usageState == HomeFeedUsageState.ACTIVE || runtime.usedMs == previous.usedMs)) return
+    if (homeFeedStatusStore.recordX(runtime)) {
+      checkpoint = runtime
+      return
+    }
+    checkpoint = null
 
     storageAvailable = false
     policy.markStorageUnavailable()
@@ -262,15 +315,17 @@ internal class XOwner(
   val isBlocking: Boolean get() = overlay.isShowing
 
   fun remainingTimeMs(nowElapsedMs: Long): Long? {
-    if (preferences.xObservationMode || !readSettings().homeEnabled || isBlocking) return null
+    if (!readSettings().homeEnabled || isBlocking) return null
     val runtime = policy.homeRuntimeState(nowElapsedMs)
     if (runtime.usageState != HomeFeedUsageState.ACTIVE) return null
     return (preferences.xHomeMinutes * 60_000L - runtime.usedMs).coerceAtLeast(0L)
   }
 
   private fun readSettings() = XSettings(
-    homeEnabled = preferences.xHomeEnabled && preferences.hasXSignal(ZenGuardPreferences.X_HOME_SIGNAL),
-    videosEnabled = preferences.xVideosEnabled && preferences.hasXSignal(ZenGuardPreferences.X_VIDEO_SIGNAL),
+    allScreens = preferences.allOfX,
+    homeEnabled = preferences.xHomeEnabled && (preferences.allOfX ||
+      (!preferences.xObservationMode && preferences.hasXSignal(ZenGuardPreferences.X_HOME_SIGNAL))),
+    videosEnabled = !preferences.xObservationMode && preferences.xVideosEnabled && preferences.hasXSignal(ZenGuardPreferences.X_VIDEO_SIGNAL),
     homeAllowanceMs = preferences.xHomeMinutes * 60_000L,
   )
 

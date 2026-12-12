@@ -3,7 +3,7 @@
     "name": "Zen Mode",
     "slug": "zen-mode",
     "version": "0.1.5",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/refuge/icon.png",
     "scheme": "zenmode",
     "userInterfaceStyle": "dark",

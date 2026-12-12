@@ -25,7 +25,7 @@ function loadPage(t, fixture, url) {
   return window;
 }
 
-test('Safari loads the Shorts scripts only on the origin supported by the rules', (t) => {
+test('Safari loads the Shorts scripts only on the origin supported by the rules', async (t) => {
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', assets), 'utf8'));
   const matches = [];
 
@@ -40,12 +40,18 @@ test('Safari loads the Shorts scripts only on the origin supported by the rules'
 
   const { document } = loadPage(t, 'youtube-home', homeUrl);
   const tab = document.querySelector('.pivot-shorts').parentElement;
-  const context = { document };
+  let enabled = false;
+  const context = { document, browser: { runtime: { sendMessage: async () => ({ shortsEnabled: enabled }) } } };
   for (const entry of manifest.content_scripts) {
     for (const filename of entry.js) {
       runInNewContext(readFileSync(new URL(filename, assets), 'utf8'), context);
     }
   }
+  await new Promise(setImmediate);
+  assert.notEqual(tab.style.display, 'none');
+  enabled = true;
+  runInNewContext(readFileSync(new URL('content.js', assets), 'utf8'), context);
+  await new Promise(setImmediate);
   assert.equal(tab.style.display, 'none');
 });
 

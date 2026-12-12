@@ -54,3 +54,10 @@ test('an X Home rule waiting for its own signal reports no allowance yet', () =>
   // The video signal alone does not start the Home rule.
   assert.equal(getHomeFeedTimeLabel({ ...active, xSignalMask: 2 }, 'x'), null);
 });
+
+test('all-screen X timing is independent of video setup and keeps the last known seconds', () => {
+  const x = { ...active, xObservationMode: true, xSignalMask: 0, allOfX: true };
+  assert.equal(getHomeFeedTimeLabel(x, 'x'), '0:59 until an hour off');
+  assert.equal(getHomeFeedTimeLabel({ ...x, xHomeUsageState: 'unknown' }, 'x'), 'Last confirmed 0:59 left');
+  assert.equal(getHomeFeedTimeLabel({ ...x, xHomeBreakRemainingMs: 3600000 }, 'x'), 'Available again in 1h');
+});

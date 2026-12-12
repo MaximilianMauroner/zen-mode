@@ -1,6 +1,7 @@
 package com.maxmauroner.zenguard
 
 import android.content.Context
+import android.provider.Settings
 import org.json.JSONObject
 
 /** One intent-gated app: a fixed visit length plus downtime between visits. */
@@ -15,9 +16,7 @@ internal data class IntentRule(val sessionMinutes: Int, val cooldownMinutes: Int
  * ends before the next one can be asked for. While the downtime runs, opening
  * the app only shows when it opens again.
  *
- * Rules and visit ends live in one preferences file as JSON objects keyed by
- * package name. Active visits stay in memory in [IntentSessionTracker], so a
- * service restart only ever re-asks, never grants extra time.
+ * Only deadlines survive service restarts. Media metadata stays in memory.
  */
 internal class IntentAppStore(private val context: Context) {
   private val preferences = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
@@ -25,9 +24,9 @@ internal class IntentAppStore(private val context: Context) {
   private val storedLastEnds = StoredJsonObject(preferences, KEY_LAST_ENDS, "visit ends")
 
   /** Package name to its intent rule. Entries in the old shape are skipped. */
-  fun enforcedIntents(): Map<String, IntentRule> = storedIntents.readOrNull()?.let(::parseIntents).orEmpty()
+  fun enforcedIntents(): Map<String, IntentRule> = AppPolicies.effective(storedIntents.readOrNull()?.let(::parseIntents).orEmpty(), AppPolicy::visit)
 
-  fun intentsOrThrow(): Map<String, IntentRule> = parseIntents(storedIntents.read())
+  fun intentsOrThrow(): Map<String, IntentRule> = AppPolicies.effective(parseIntents(storedIntents.read()), AppPolicy::visit)
 
   private fun parseIntents(raw: JSONObject): Map<String, IntentRule> =
     raw.keys().asSequence().mapNotNull { packageName ->
@@ -51,14 +50,51 @@ internal class IntentAppStore(private val context: Context) {
     AppLimitStore(context).clearPendingGuidedVisit(packageName)
     val raw = storedIntents.read()
     if (raw.remove(packageName) == null) return
-    preferences.edit().putString(KEY_INTENTS, raw.toString()).apply()
+    preferences.edit().remove("visit_$packageName").putString(KEY_INTENTS, raw.toString()).apply()
     val ends = lastEnds().toMutableMap()
     if (ends.remove(packageName) != null) writeLastEnds(ends)
   }
 
+  private val boot: Int get() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+
+  fun cancelGrant(packageName: String) {
+    preferences.edit().remove("visit_$packageName").apply()
+  }
+
+  fun saveGrant(packageName: String, endElapsed: Long, endWall: Long, video: Boolean, revision: Int = AppPolicies.visitRevision(packageName)): Boolean {
+    val value = JSONObject().put("boot", boot).put("elapsed", endElapsed).put("wall", endWall).put("video", video).put("revision", revision)
+    return preferences.edit().putString("visit_$packageName", value.toString()).commit()
+  }
+
+  private fun currentGrant(name: String): JSONObject? =
+    StoredJsonObject(preferences, "visit_$name", "visit deadline").readOrNull()?.takeIf {
+      it.has("wall") && it.optInt("revision", 1) == AppPolicies.visitRevision(name)
+    }
+
+  fun visitEnd(name: String, wall: Long): Long? {
+    val value = currentGrant(name) ?: return null
+    return if (boot >= 0 && value.optInt("boot", -1) == boot)
+      wall + value.optLong("elapsed") - android.os.SystemClock.elapsedRealtime()
+    else value.optLong("wall")
+  }
+
+  fun restoreGrants(tracker: IntentSessionTracker, elapsed: Long, wall: Long) {
+    for ((name, rule) in enforcedIntents()) {
+      val value = currentGrant(name) ?: continue
+      val remaining = if (boot >= 0 && value.optInt("boot", -1) == boot) value.optLong("elapsed") - elapsed
+        else value.optLong("wall") - wall
+      if (remaining <= 0 || value.optBoolean("video")) {
+        recordSessionEnd(name, wall + minOf(0L, remaining))
+      } else {
+        tracker.grantUntil(name, elapsed + minOf(remaining, rule.sessionMinutes * 60_000L), revision = value.optInt("revision", 1))
+      }
+    }
+  }
+
   /** Remembers when a visit for [packageName] ended, starting its downtime. */
   fun recordSessionEnd(packageName: String, nowWallMs: Long) {
-    writeLastEnds(lastEnds() + (packageName to nowWallMs))
+    val ends = JSONObject(lastEnds() + (packageName to nowWallMs))
+    preferences.edit().remove("visit_$packageName").putString(KEY_LAST_ENDS, ends.toString()).apply()
   }
 
   /** Milliseconds until [packageName] can be asked for again, or zero. */

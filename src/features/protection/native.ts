@@ -34,32 +34,23 @@ export const setInstagramSettings = (
   exploreBlocked: boolean,
 ) => ZenGuardModule.setInstagramSettings(waitSeconds, reelsMinutes, homeMinutes, exploreBlocked);
 
+export const getRuleSnapshot = () => ZenGuardModule.getRuleSnapshot();
+export const replaceRules = (commands: { packageName: string; revision: number; rule: import('./lock-policy').AppRule | null }[]) =>
+  ZenGuardModule.replaceRules(JSON.stringify(commands));
+// Android added PBKDF2WithHmacSHA256 in API 26. Save the choice so an OS upgrade can verify old locks.
+export const needsLegacyPbkdf = Platform.OS === 'android' && Number(Platform.Version) < 26;
+export const derivePasscode = (salt: string, passcode: string, sha1: boolean) =>
+  ZenGuardModule.derivePasscode(salt, passcode, sha1);
 export const getInstalledApps = () => ZenGuardModule.getInstalledApps();
-export const getAppLimits = () => ZenGuardModule.getAppLimits();
-export const setAppLimit = (packageName: string, minutes: number, guidedVisitPending = false) =>
-  ZenGuardModule.setAppLimit(packageName, minutes, guidedVisitPending);
-export const removeAppLimit = (packageName: string) => ZenGuardModule.removeAppLimit(packageName);
 export const removePendingGuidedCaps = () => ZenGuardModule.removePendingGuidedCaps();
-export const getIntentApps = () => ZenGuardModule.getIntentApps();
-export const setIntentApp = (packageName: string, sessionMinutes: number, cooldownMinutes: number) =>
-  ZenGuardModule.setIntentApp(packageName, sessionMinutes, cooldownMinutes);
-export const removeIntentApp = (packageName: string) => ZenGuardModule.removeIntentApp(packageName);
-export const getRollingLimits = () => ZenGuardModule.getRollingLimits();
-export const setRollingLimit = (packageName: string, allowanceMinutes: number, windowMinutes: number) =>
-  ZenGuardModule.setRollingLimit(packageName, allowanceMinutes, windowMinutes);
-export const removeRollingLimit = (packageName: string) => ZenGuardModule.removeRollingLimit(packageName);
-export const getEarnRules = () => ZenGuardModule.getEarnRules();
-export const setEarnRule = (packageName: string, habitPackage: string, habitMinutes: number, rewardMinutes: number) =>
-  ZenGuardModule.setEarnRule(packageName, habitPackage, habitMinutes, rewardMinutes);
-export const removeEarnRule = (packageName: string) => ZenGuardModule.removeEarnRule(packageName);
 
 export const openX = () => ZenGuardModule.openX();
 export const setYouTubeSettings = (shortsEnabled: boolean, homeEnabled: boolean) => ZenGuardModule.setYouTubeSettings(shortsEnabled, homeEnabled);
+export const enableAllXScreens = () => ZenGuardModule.enableAllXScreens();
 export const setXSettings = (homeEnabled: boolean, videosEnabled: boolean, homeMinutes: number) => ZenGuardModule.setXSettings(homeEnabled, videosEnabled, homeMinutes);
 export const setXObservationMode = (enabled: boolean) => ZenGuardModule.setXObservationMode(enabled);
 export const getAdultSiteSettings = () => ZenGuardModule.getAdultSiteSettings();
 export const setAdultSiteBlockingEnabled = (enabled: boolean) => ZenGuardModule.setAdultSiteBlockingEnabled(enabled);
-export const enableDefaultAdultSiteBlocking = () => ZenGuardModule.enableDefaultAdultSiteBlocking();
 export const addBlockedDomain = (input: string) =>
   ZenGuardModule.addBlockedDomain(input).catch((cause: unknown) => {
     throw new Error(getAddDomainErrorMessage(cause));

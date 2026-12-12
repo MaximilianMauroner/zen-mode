@@ -256,9 +256,12 @@ class OverlayAttachmentTest {
     assertEquals(2L, count(EnforcementReason.BLOCKED_SITE))
   }
 
-  @Test fun `an unreadable site list closes every page and says why until it is reset`() {
+  @Test fun `damaged site rules keep unrelated pages open and explain the saved block`() {
     damageSiteList()
     visitSite(ALLOWED_HOST)
+    runLayoutPass()
+    assertTrue(siteViews().isEmpty())
+    visitSite(BLOCKED_HOST)
     runLayoutPass()
     assertTrue(siteBoundaryShows(R.string.zen_guard_site_list_unreadable_detail))
     assertEquals(1L, count(EnforcementReason.BLOCKED_SITE))

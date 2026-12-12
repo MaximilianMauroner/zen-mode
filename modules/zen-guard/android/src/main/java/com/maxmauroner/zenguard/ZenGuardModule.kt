@@ -29,7 +29,7 @@ class ZenGuardModule : Module() {
       val instagramUsageState = visibleUsageState(instagramHome)
       val xUsageState = visibleUsageState(xHome)
       val instagramUsedMs = if (instagramUsageState == HomeFeedUsageState.UNKNOWN) 0L else instagramHome.usedMs
-      val xUsedMs = if (xUsageState == HomeFeedUsageState.UNKNOWN) 0L else xHome.usedMs
+      val xUsedMs = if (xHome.storageState == HomeFeedStorageState.AVAILABLE) xHome.usedMs else 0L
       mapOf(
         "endScreen" to preferences.endScreen.name.lowercase(),
         "showRemainingTime" to preferences.showRemainingTime,
@@ -45,6 +45,7 @@ class ZenGuardModule : Module() {
         "youtubeHomeObserved" to preferences.youtubeHomeObserved,
         "youtubeHomeDetectionSupported" to true,
         "youtubeNotificationAccessGranted" to YouTubeNotificationAccess.isGranted(context),
+        "allOfX" to preferences.allOfX,
         "xHomeEnabled" to preferences.xHomeEnabled,
         "xVideosEnabled" to preferences.xVideosEnabled,
         "xHomeMinutes" to preferences.xHomeMinutes,
@@ -147,10 +148,6 @@ class ZenGuardModule : Module() {
       AdultSiteRuleStore(requireNotNull(appContext.reactContext)).enabled = enabled
     }
 
-    AsyncFunction("enableDefaultAdultSiteBlocking") {
-      AdultSiteRuleStore(requireNotNull(appContext.reactContext)).enableDefault()
-    }
-
     AsyncFunction("addBlockedDomain") { input: String ->
       AdultSiteRuleStore(requireNotNull(appContext.reactContext)).add(input)
     }
@@ -169,6 +166,22 @@ class ZenGuardModule : Module() {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
       context.startActivity(intent)
+    }
+
+    AsyncFunction("replaceRules") { json: String ->
+      AppPolicies.replace(requireNotNull(appContext.reactContext), json)
+    }
+
+    AsyncFunction("derivePasscode") { salt: String, passcode: String, sha1: Boolean ->
+      val iterations = if (sha1) 1_300_000 else 600_000
+      val algorithm = if (sha1) "PBKDF2WithHmacSHA1" else "PBKDF2WithHmacSHA256"
+      val spec = javax.crypto.spec.PBEKeySpec(passcode.toCharArray(), salt.toByteArray(), iterations, 256)
+      try {
+        javax.crypto.SecretKeyFactory.getInstance(algorithm).generateSecret(spec)
+          .encoded.joinToString("") { "%02x".format(it) }
+      } finally {
+        spec.clearPassword()
+      }
     }
 
     /** Launchable apps, excluding Zen Mode and the system Settings escape path. */
@@ -192,118 +205,73 @@ class ZenGuardModule : Module() {
         .toList()
     }
 
-    /** Each limited app with its daily budget and how much of today it has used. */
-    AsyncFunction("getAppLimits") {
+    AsyncFunction("getRuleSnapshot") {
       val context = requireNotNull(appContext.reactContext)
-      val store = AppLimitStore(context)
-      val usage = store.usageToday(System.currentTimeMillis())
-      store.limitsOrThrow().map { (packageName, minutes) ->
+      synchronized(AppPolicies) {
+        AppPolicies.load(context)
+        val now = System.currentTimeMillis()
+        val limitsStore = AppLimitStore(context)
+        val usage = limitsStore.usageToday(now)
+        val limits = limitsStore.limitsOrThrow().map { (packageName, minutes) ->
+          mapOf(
+            "packageName" to packageName,
+            "label" to labelFor(context.packageManager, packageName),
+            "minutes" to minutes,
+            "usedMs" to (usage[packageName] ?: 0L).toDouble(),
+            "guidedVisitPending" to limitsStore.hasPendingGuidedVisit(packageName),
+          )
+        }.sortedBy { (it["label"] as String).lowercase() }
+        val intentsStore = IntentAppStore(context)
+        val intents = intentsStore.intentsOrThrow().map { (packageName, rule) ->
+          val end = intentsStore.visitEnd(packageName, now)
+          val restEnd = if (end != null && end <= now) end + rule.cooldownMinutes * 60_000L
+            else now + intentsStore.cooldownRemainingMs(packageName, now)
+          mapOf(
+            "packageName" to packageName,
+            "label" to labelFor(context.packageManager, packageName),
+            "endsAt" to end?.takeIf { it > now }?.toDouble(),
+            "restUntil" to restEnd.takeIf { it > now }?.toDouble(),
+            "sessionMinutes" to rule.sessionMinutes,
+            "cooldownMinutes" to rule.cooldownMinutes,
+          )
+        }.sortedBy { (it["label"] as String).lowercase() }
+        val rollingStore = RollingLimitStore(context)
+        val rolling = rollingStore.rulesOrThrow().map { (packageName, rule) ->
+          mapOf(
+            "packageName" to packageName,
+            "label" to labelFor(context.packageManager, packageName),
+            "allowanceMinutes" to rule.allowanceMinutes,
+            "windowMinutes" to rule.windowMinutes,
+            "availableAt" to rollingStore.availableAgainAt(packageName, now)?.toDouble(),
+            "usedMs" to rollingStore.usedMs(packageName, now).toDouble(),
+          )
+        }.sortedBy { (it["label"] as String).lowercase() }
+        val earnStore = EarnedTimeStore(context)
+        val earn = earnStore.rulesOrThrow().map { (packageName, rule) ->
+          mapOf(
+            "packageName" to packageName,
+            "label" to labelFor(context.packageManager, packageName),
+            "habitPackage" to rule.habitPackage,
+            "habitLabel" to labelFor(context.packageManager, rule.habitPackage),
+            "habitMinutes" to rule.habitMinutes,
+            "rewardMinutes" to rule.rewardMinutes,
+            "balanceMs" to earnStore.balanceMs(packageName).toDouble(),
+          )
+        }.sortedBy { (it["label"] as String).lowercase() }
         mapOf(
-          "packageName" to packageName,
-          "label" to labelFor(context.packageManager, packageName),
-          "minutes" to minutes,
-          "usedMs" to (usage[packageName] ?: 0L).toDouble(),
-          "guidedVisitPending" to store.hasPendingGuidedVisit(packageName),
+          "now" to now.toDouble(),
+          "revisions" to AppPolicies.revisions(),
+          "limits" to limits,
+          "intents" to intents,
+          "rolling" to rolling,
+          "earn" to earn,
         )
-      }.sortedBy { (it["label"] as String).lowercase() }
-    }
-
-    AsyncFunction("setAppLimit") { packageName: String, minutes: Int, guidedVisitPending: Boolean ->
-      require(minutes in 1..480) { "A daily limit must be between 1 and 480 minutes" }
-      val context = requireNotNull(appContext.reactContext)
-      require(!AppRuleSafety.resolve(context).isExempt(packageName)) { RULE_EXEMPT_MESSAGE }
-      AppLimitStore(context).setLimit(packageName, minutes, guidedVisitPending)
-    }
-
-    AsyncFunction("removeAppLimit") { packageName: String ->
-      val context = requireNotNull(appContext.reactContext)
-      AppLimitStore(context).removeLimit(packageName)
+      }
     }
 
     AsyncFunction("removePendingGuidedCaps") {
       val context = requireNotNull(appContext.reactContext)
       AppLimitStore(context).removePendingGuidedCaps()
-    }
-
-    /** Each intent-gated app with its visit length and downtime. */
-    AsyncFunction("getIntentApps") {
-      val context = requireNotNull(appContext.reactContext)
-      val store = IntentAppStore(context)
-      store.intentsOrThrow().map { (packageName, rule) ->
-        mapOf(
-          "packageName" to packageName,
-          "label" to labelFor(context.packageManager, packageName),
-          "sessionMinutes" to rule.sessionMinutes,
-          "cooldownMinutes" to rule.cooldownMinutes,
-        )
-      }.sortedBy { (it["label"] as String).lowercase() }
-    }
-
-    AsyncFunction("setIntentApp") { packageName: String, sessionMinutes: Int, cooldownMinutes: Int ->
-      val context = requireNotNull(appContext.reactContext)
-      require(!AppRuleSafety.resolve(context).isExempt(packageName)) { RULE_EXEMPT_MESSAGE }
-      IntentAppStore(context).setIntent(packageName, sessionMinutes, cooldownMinutes)
-    }
-
-    AsyncFunction("removeIntentApp") { packageName: String ->
-      val context = requireNotNull(appContext.reactContext)
-      IntentAppStore(context).removeIntent(packageName)
-    }
-
-    /** Each rolling-limited app with its allowance, window, and spent time. */
-    AsyncFunction("getRollingLimits") {
-      val context = requireNotNull(appContext.reactContext)
-      val store = RollingLimitStore(context)
-      val nowMs = System.currentTimeMillis()
-      store.rulesOrThrow().map { (packageName, rule) ->
-        mapOf(
-          "packageName" to packageName,
-          "label" to labelFor(context.packageManager, packageName),
-          "allowanceMinutes" to rule.allowanceMinutes,
-          "windowMinutes" to rule.windowMinutes,
-          "usedMs" to store.usedMs(packageName, nowMs).toDouble(),
-        )
-      }.sortedBy { (it["label"] as String).lowercase() }
-    }
-
-    AsyncFunction("setRollingLimit") { packageName: String, allowanceMinutes: Int, windowMinutes: Int ->
-      val context = requireNotNull(appContext.reactContext)
-      require(!AppRuleSafety.resolve(context).isExempt(packageName)) { RULE_EXEMPT_MESSAGE }
-      RollingLimitStore(context).setRule(packageName, allowanceMinutes, windowMinutes)
-    }
-
-    AsyncFunction("removeRollingLimit") { packageName: String ->
-      val context = requireNotNull(appContext.reactContext)
-      RollingLimitStore(context).removeRule(packageName)
-    }
-
-    /** Each earned-time app with its habit app, exchange rate, and unspent balance. */
-    AsyncFunction("getEarnRules") {
-      val context = requireNotNull(appContext.reactContext)
-      val store = EarnedTimeStore(context)
-      store.rulesOrThrow().map { (packageName, rule) ->
-        mapOf(
-          "packageName" to packageName,
-          "label" to labelFor(context.packageManager, packageName),
-          "habitPackage" to rule.habitPackage,
-          "habitLabel" to labelFor(context.packageManager, rule.habitPackage),
-          "habitMinutes" to rule.habitMinutes,
-          "rewardMinutes" to rule.rewardMinutes,
-          "balanceMs" to store.balanceMs(packageName).toDouble(),
-        )
-      }.sortedBy { (it["label"] as String).lowercase() }
-    }
-
-    AsyncFunction("setEarnRule") { packageName: String, habitPackage: String, habitMinutes: Int, rewardMinutes: Int ->
-      val context = requireNotNull(appContext.reactContext)
-      val safety = AppRuleSafety.resolve(context)
-      require(!safety.isExempt(packageName) && !safety.isExempt(habitPackage)) { RULE_EXEMPT_MESSAGE }
-      EarnedTimeStore(context).setRule(packageName, EarnRule(habitPackage, habitMinutes, rewardMinutes))
-    }
-
-    AsyncFunction("removeEarnRule") { packageName: String ->
-      val context = requireNotNull(appContext.reactContext)
-      EarnedTimeStore(context).removeRule(packageName)
     }
 
     AsyncFunction("openAccessibilitySettings") {
@@ -392,10 +360,14 @@ class ZenGuardModule : Module() {
       Unit
     }
 
+    AsyncFunction("enableAllXScreens") {
+      ZenGuardPreferences(requireNotNull(appContext.reactContext)).useAllOfX()
+    }
+
     AsyncFunction("setXObservationMode") { enabled: Boolean ->
       val preferences = ZenGuardPreferences(requireNotNull(appContext.reactContext))
       val required = preferences.requiredXSignals()
-      check(enabled || preferences.xSignalMask and required == required) { "Open X Home and one video before starting protection" }
+      check(enabled || preferences.xSignalMask and required == required) { "Check the selected X features before starting protection" }
       preferences.xObservationMode = enabled
     }
 
@@ -459,7 +431,6 @@ class ZenGuardModule : Module() {
   }
 
   companion object {
-    private const val RULE_EXEMPT_MESSAGE = "Zen Mode and Android Settings cannot have app rules"
     private const val X_PACKAGE = "com.twitter.android"
     private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
     private const val INSTAGRAM_PACKAGE = "com.instagram.android"

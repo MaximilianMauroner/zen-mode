@@ -20,9 +20,9 @@ internal class AppLimitStore(context: Context) {
   private val storedUsage = StoredJsonObject(preferences, KEY_USAGE, "daily usage")
 
   /** Package name to daily budget in minutes. */
-  fun enforcedLimits(): Map<String, Int> = storedLimits.readOrNull()?.let(::parseLimits).orEmpty()
+  fun enforcedLimits(): Map<String, Int> = AppPolicies.effective(storedLimits.readOrNull()?.let(::parseLimits).orEmpty(), AppPolicy::daily)
 
-  fun limitsOrThrow(): Map<String, Int> = parseLimits(storedLimits.read())
+  fun limitsOrThrow(): Map<String, Int> = AppPolicies.effective(parseLimits(storedLimits.read()), AppPolicy::daily)
 
   private fun parseLimits(raw: JSONObject): Map<String, Int> =
     raw.keys().asSequence().associateWith { raw.optInt(it, 0) }.filterValues { it > 0 }
@@ -41,7 +41,7 @@ internal class AppLimitStore(context: Context) {
   }
 
   fun removePendingGuidedCaps() {
-    val current = limitsOrThrow()
+    val current = parseLimits(storedLimits.read())
     val pending = current.keys.filter(::hasPendingGuidedVisit)
     if (pending.isEmpty()) return
     val update = editLimits(current - pending)
@@ -49,7 +49,7 @@ internal class AppLimitStore(context: Context) {
     check(update.commit()) { "Could not remove unfinished setup caps" }
   }
 
-  fun hasPendingGuidedVisit(packageName: String): Boolean = preferences.getBoolean(guidedVisitKey(packageName), false)
+  fun hasPendingGuidedVisit(packageName: String): Boolean = AppPolicies.revision(packageName) == 0 && preferences.getBoolean(guidedVisitKey(packageName), false)
 
   fun clearPendingGuidedVisit(packageName: String) {
     if (hasPendingGuidedVisit(packageName)) preferences.edit().remove(guidedVisitKey(packageName)).apply()
@@ -57,8 +57,13 @@ internal class AppLimitStore(context: Context) {
 
   /** Milliseconds each limited app has spent in the foreground today. */
   fun usageToday(nowMs: Long): Map<String, Long> {
-    if (preferences.getInt(KEY_USAGE_DAY, -1) != dayOf(nowMs)) return emptyMap()
-    val raw = storedUsage.readOrNull() ?: return emptyMap()
+    val day = dayOf(nowMs)
+    val source = when (day) {
+      preferences.getInt(KEY_USAGE_DAY, -1) -> storedUsage
+      preferences.getInt(KEY_PREVIOUS_DAY, -1) -> StoredJsonObject(preferences, KEY_PREVIOUS_USAGE, "previous daily usage")
+      else -> return emptyMap()
+    }
+    val raw = source.readOrNull() ?: return emptyMap()
     return raw.keys().asSequence().associateWith { raw.optLong(it, 0L) }
   }
 
@@ -69,9 +74,15 @@ internal class AppLimitStore(context: Context) {
 
     val next = JSONObject()
     (current + (packageName to total)).forEach { (key, value) -> next.put(key, value) }
-    preferences.edit()
-      .putString(KEY_USAGE, next.toString())
-      .putInt(KEY_USAGE_DAY, dayOf(nowMs))
+    val update = preferences.edit()
+    val day = dayOf(nowMs)
+    val oldDay = preferences.getInt(KEY_USAGE_DAY, -1)
+    if (oldDay != day && oldDay >= 0) {
+      update.putInt(KEY_PREVIOUS_DAY, oldDay)
+        .putString(KEY_PREVIOUS_USAGE, storedUsage.readOrNull()?.toString())
+    }
+    update.putString(KEY_USAGE, next.toString())
+      .putInt(KEY_USAGE_DAY, day)
       .apply()
     return total
   }
@@ -116,5 +127,7 @@ internal class AppLimitStore(context: Context) {
     private const val KEY_LIMITS = "limits"
     private const val KEY_USAGE = "usage"
     private const val KEY_USAGE_DAY = "usage_day"
+    private const val KEY_PREVIOUS_DAY = "previous_usage_day"
+    private const val KEY_PREVIOUS_USAGE = "previous_usage"
   }
 }

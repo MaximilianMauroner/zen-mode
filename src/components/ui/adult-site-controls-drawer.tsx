@@ -69,9 +69,10 @@ export function AdultSiteControlsDrawer({ visible, onClose }: Props) {
 
   const changeEnabled = (enabled: boolean) => run(async () => {
     const fresh = await getAdultSiteSettings();
-    if (!await authorizeWeakening(fresh.enabled && !enabled, 'disable adult-site blocking', gate.request)) return;
-    if (fresh.enabled && !enabled && (await getAdultSiteSettings()).enabled !== fresh.enabled) throw new Error('The site rule changed. Review it and try again.');
-    await setAdultSiteBlockingEnabled(enabled);
+    await authorizeWeakening(fresh.enabled && !enabled, enabled ? 'enable adult-site blocking' : 'disable adult-site blocking', gate.request, async () => {
+      if (fresh.enabled && !enabled && (await getAdultSiteSettings()).enabled !== fresh.enabled) throw new Error('The site rule changed. Review it and try again.');
+      await setAdultSiteBlockingEnabled(enabled);
+    });
   }, 'The site rule could not be changed.');
 
   const add = () => {
@@ -81,21 +82,25 @@ export function AdultSiteControlsDrawer({ visible, onClose }: Props) {
       return;
     }
     run(async () => {
-      await addBlockedDomain(value);
-      setInput('');
+      await authorizeWeakening(false, 'add a blocked site', gate.request, async () => {
+        await addBlockedDomain(value);
+        setInput('');
+      });
     }, 'That site could not be added.');
   };
 
   const remove = (host: string) => run(async () => {
-    if (!await authorizeWeakening(true, `remove the block for ${host}`, gate.request)) return;
-    if (!(await getAdultSiteSettings()).customHosts.includes(host)) throw new Error('The site rule changed. Review it and try again.');
-    await removeBlockedDomain(host);
+    await authorizeWeakening(true, `remove the block for ${host}`, gate.request, async () => {
+      if (!(await getAdultSiteSettings()).customHosts.includes(host)) throw new Error('The site rule changed. Review it and try again.');
+      await removeBlockedDomain(host);
+    });
   }, 'That site could not be removed.');
 
   const reset = () => run(async () => {
-    if (!await authorizeWeakening(true, 'reset your blocked sites', gate.request)) return;
-    if (!(await getAdultSiteSettings()).customHostsUnreadable) throw new Error('The site rule changed. Review it and try again.');
-    await resetBlockedDomains();
+    await authorizeWeakening(true, 'reset your blocked sites', gate.request, async () => {
+      if (!(await getAdultSiteSettings()).customHostsUnreadable) throw new Error('The site rule changed. Review it and try again.');
+      await resetBlockedDomains();
+    });
   }, 'The list could not be reset.');
 
   const close = () => { if (!inFlight.current) onClose(); };
@@ -196,7 +201,7 @@ export function AdultSiteControlsDrawer({ visible, onClose }: Props) {
 
             {settings?.customHostsUnreadable ? (
               <View className="mt-3">
-                <ErrorNote message="Zen Mode cannot read the sites you added, so it closes every page in your browsers. Reset the list, then add your sites again." />
+                <ErrorNote message="Zen Mode can only block built-in sites and any saved rules it can recover. Reset the damaged list, then add your sites again." />
                 <DangerButton className="mt-3" title="Reset blocked sites" disabled={disabled} onPress={reset} />
               </View>
             ) : settings?.customHosts.length ? (

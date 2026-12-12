@@ -284,7 +284,7 @@ test('web App limits state is decided before Android-only methods are called', (
   assert.equal(getAppLimitsPlatformState(null), 'unknown');
   assert.equal(getAppLimitsPlatformState({ available: false }), 'android-required');
   assert.equal(getAppLimitsPlatformState({ available: true }), 'native');
-  assert.match(limitsSource, /getAppLimitsPlatformState\(nativeStatus\)[\s\S]*getAppLimits\(\),/);
+  assert.match(limitsSource, /getAppLimitsPlatformState\(nativeStatus\)[\s\S]*getRuleSnapshot\(\)/);
   assert.match(limitsSource, /App limits require the native Android app/);
 });
 

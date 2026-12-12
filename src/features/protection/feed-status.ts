@@ -52,7 +52,7 @@ export function getProtectionReadiness(status: ZenGuardStatus): ProtectionReadin
       add(true, getSupportedAppAvailability(status, 'youtube'), !status.observationMode && getYouTubeFeedReadiness(status, 'home') === 'ready');
     }
   }
-  add(status.xHomeEnabled, getSupportedAppAvailability(status, 'x'), !status.xObservationMode && getXFeedReadiness(status, 'home') === 'ready');
+  add(status.xHomeEnabled, getSupportedAppAvailability(status, 'x'), (status.allOfX === true || !status.xObservationMode) && getXFeedReadiness(status, 'home') === 'ready');
   add(status.xVideosEnabled, getSupportedAppAvailability(status, 'x'), !status.xObservationMode && getXFeedReadiness(status, 'videos') === 'ready');
 
   // Instagram has no master switch in the existing UI. Its saved Reels/Home

@@ -6,7 +6,7 @@ import org.json.JSONException
 
 internal sealed interface CustomHosts {
   data class Readable(val hosts: Set<String>) : CustomHosts
-  object Unreadable : CustomHosts
+  data class Unreadable(val lastKnown: Set<String>) : CustomHosts
 }
 
 /** App-private website rules used directly by the service while JavaScript is not running. */
@@ -38,14 +38,20 @@ internal class AdultSiteRuleStore(context: Context) {
   }
 
   fun customHosts(): CustomHosts {
+    val hosts = readHosts(KEY_CUSTOM_HOSTS)
+    if (hosts != null) return CustomHosts.Readable(hosts)
+    return CustomHosts.Unreadable(readHosts(KEY_VERIFIED_HOSTS).orEmpty())
+  }
+
+  private fun readHosts(key: String): Set<String>? {
     val raw = try {
-      JSONArray(preferences.getString(KEY_CUSTOM_HOSTS, "[]") ?: "[]")
+      JSONArray(preferences.getString(key, "[]") ?: "[]")
     } catch (_: ClassCastException) {
-      return CustomHosts.Unreadable
+      return null
     } catch (_: JSONException) {
-      return CustomHosts.Unreadable
+      return null
     }
-    return CustomHosts.Readable(buildSet {
+    return buildSet {
       for (index in 0 until raw.length()) {
         val value = raw.optString(index)
         try {
@@ -54,7 +60,7 @@ internal class AdultSiteRuleStore(context: Context) {
           // A corrupt or legacy entry cannot broaden enforcement.
         }
       }
-    }.take(AdultSitePolicy.MAX_CUSTOM_HOSTS).toSet())
+    }.take(AdultSitePolicy.MAX_CUSTOM_HOSTS).toSet()
   }
 
   fun add(input: String): String {
@@ -74,19 +80,22 @@ internal class AdultSiteRuleStore(context: Context) {
 
   private fun requireReadableHosts(): Set<String> = when (val current = customHosts()) {
     is CustomHosts.Readable -> current.hosts
-    CustomHosts.Unreadable -> error("The blocked sites list cannot be read. Reset it first.")
+    is CustomHosts.Unreadable -> error("The blocked sites list cannot be read. Reset it first.")
   }
 
   private fun write(hosts: Set<String>) {
     val json = JSONArray()
     hosts.sorted().forEach(json::put)
-    preferences.edit().putString(KEY_CUSTOM_HOSTS, json.toString()).apply()
+    val encoded = json.toString()
+    check(preferences.edit().putString(KEY_CUSTOM_HOSTS, encoded)
+      .putString(KEY_VERIFIED_HOSTS, encoded).commit()) { "Could not save your blocked sites." }
   }
 
   companion object {
     private const val ENABLED_WHEN_UNREADABLE = true
     private const val FILE_NAME = "zen_guard_adult_sites"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_VERIFIED_HOSTS = "verified_hosts"
     private const val KEY_CUSTOM_HOSTS = "custom_hosts"
     private const val KEY_BROWSER_SIGNAL_MASK = "browser_signal_mask"
   }

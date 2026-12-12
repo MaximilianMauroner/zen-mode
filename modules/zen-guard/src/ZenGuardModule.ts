@@ -21,6 +21,7 @@ export type ZenGuardStatus = {
   youtubeHomeObserved: boolean;
   youtubeHomeDetectionSupported: boolean;
   youtubeNotificationAccessGranted: boolean;
+  allOfX?: boolean;
   xHomeEnabled: boolean;
   xVideosEnabled: boolean;
   xHomeMinutes: number;
@@ -91,12 +92,15 @@ export type AppLimit = InstalledApp & {
 
 /** An app that asks first, with a fixed visit length and downtime between visits. */
 export type IntentApp = InstalledApp & {
+  endsAt?: number;
+  restUntil?: number;
   sessionMinutes: number;
   cooldownMinutes: number;
 };
 
 /** An app with a rolling allowance, plus what it spent inside its window. */
 export type RollingLimit = InstalledApp & {
+  availableAt?: number;
   allowanceMinutes: number;
   windowMinutes: number;
   usedMs: number;
@@ -128,6 +132,7 @@ declare class ZenGuardModule extends NativeModule<{}> {
   openInstagram(): Promise<void>;
   openX(): Promise<void>;
   setYouTubeSettings(shortsEnabled: boolean, homeEnabled: boolean): Promise<void>;
+  enableAllXScreens(): Promise<void>;
   setXSettings(homeEnabled: boolean, videosEnabled: boolean, homeMinutes: number): Promise<void>;
   setXObservationMode(enabled: boolean): Promise<void>;
   hasCurrentConsent(): Promise<boolean>;
@@ -136,23 +141,20 @@ declare class ZenGuardModule extends NativeModule<{}> {
   setObservationMode(enabled: boolean): Promise<void>;
   setInstagramObservationMode(enabled: boolean): Promise<void>;
   setInstagramSettings(waitSeconds: number, reelsMinutes: number, homeMinutes: number, exploreBlocked: boolean): Promise<void>;
+  getRuleSnapshot(): Promise<{
+    now: number;
+    revisions: Record<string, number>;
+    limits: AppLimit[];
+    intents: IntentApp[];
+    rolling: RollingLimit[];
+    earn: EarnRule[];
+  }>;
+  replaceRules(json: string): Promise<void>;
+  derivePasscode(salt: string, passcode: string, sha1: boolean): Promise<string>;
   getInstalledApps(): Promise<InstalledApp[]>;
-  getAppLimits(): Promise<AppLimit[]>;
-  setAppLimit(packageName: string, minutes: number, guidedVisitPending: boolean): Promise<void>;
-  removeAppLimit(packageName: string): Promise<void>;
   removePendingGuidedCaps(): Promise<void>;
-  getIntentApps(): Promise<IntentApp[]>;
-  setIntentApp(packageName: string, sessionMinutes: number, cooldownMinutes: number): Promise<void>;
-  removeIntentApp(packageName: string): Promise<void>;
-  getRollingLimits(): Promise<RollingLimit[]>;
-  setRollingLimit(packageName: string, allowanceMinutes: number, windowMinutes: number): Promise<void>;
-  removeRollingLimit(packageName: string): Promise<void>;
-  getEarnRules(): Promise<EarnRule[]>;
-  setEarnRule(packageName: string, habitPackage: string, habitMinutes: number, rewardMinutes: number): Promise<void>;
-  removeEarnRule(packageName: string): Promise<void>;
   getAdultSiteSettings(): Promise<AdultSiteSettings>;
   setAdultSiteBlockingEnabled(enabled: boolean): Promise<void>;
-  enableDefaultAdultSiteBlocking(): Promise<void>;
   addBlockedDomain(input: string): Promise<string>;
   removeBlockedDomain(host: string): Promise<void>;
   resetBlockedDomains(): Promise<void>;

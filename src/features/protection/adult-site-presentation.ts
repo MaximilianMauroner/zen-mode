@@ -25,7 +25,7 @@ export function getAdultSitePresentation(status: ZenGuardStatus | null, loading 
     return { detail: 'Rule saved · Protection paused.', statusLabel: 'Saved', tone: 'danger' };
   }
   if (status.adultSiteListUnreadable) {
-    return { detail: 'Your added sites cannot be read · every page is closed. Reset the list.', statusLabel: 'Reset', tone: 'danger' };
+    return { detail: 'Some added sites may be missing. Review and reset the list.', statusLabel: 'Reset', tone: 'danger' };
   }
   const browserReadiness = getBrowserReadiness(status);
   const custom = status.adultSiteCustomCount ? ` · ${status.adultSiteCustomCount} added` : '';

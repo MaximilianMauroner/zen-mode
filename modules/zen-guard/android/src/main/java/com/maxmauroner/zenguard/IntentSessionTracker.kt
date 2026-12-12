@@ -14,7 +14,7 @@ internal class IntentSessionTracker {
     data class Watching(val video: YouTubeVideoIdentity) : Visit
   }
 
-  private data class Session(val expiresAt: Long, val visit: Visit)
+  private data class Session(val expiresAt: Long, val visit: Visit, val revision: Int)
 
   private val sessions = mutableMapOf<String, Session>()
 
@@ -23,24 +23,33 @@ internal class IntentSessionTracker {
     require(durationMinutes in 1..IntentAppStore.MAX_SESSION_MINUTES) {
       "An intent visit must be between 1 and ${IntentAppStore.MAX_SESSION_MINUTES} minutes"
     }
+    grantUntil(packageName, nowElapsedMs + durationMinutes * 60_000L, watchOneVideo)
+  }
+
+  private fun current(packageName: String) =
+    sessions[packageName]?.takeIf { it.revision == AppPolicies.visitRevision(packageName) }
+
+  fun deadline(packageName: String): Long? = current(packageName)?.expiresAt
+
+  fun grantUntil(packageName: String, expiresAt: Long, watchOneVideo: Boolean = false, revision: Int = AppPolicies.visitRevision(packageName)) {
     val visit = if (watchOneVideo) Visit.AwaitingVideo else Visit.Timed
-    sessions[packageName] = Session(nowElapsedMs + durationMinutes * 60_000L, visit)
+    sessions[packageName] = Session(expiresAt, visit, revision)
   }
 
   /** True while [packageName] still has time left on its granted session. */
   fun isActive(packageName: String, nowElapsedMs: Long): Boolean {
-    return (sessions[packageName]?.expiresAt ?: return false) > nowElapsedMs
+    return (deadline(packageName) ?: return false) > nowElapsedMs
   }
 
   /** Milliseconds left on [packageName]'s session, or zero. */
   fun remainingMs(packageName: String, nowElapsedMs: Long): Long =
-    ((sessions[packageName]?.expiresAt ?: 0L) - nowElapsedMs).coerceAtLeast(0L)
+    ((deadline(packageName) ?: 0L) - nowElapsedMs).coerceAtLeast(0L)
 
   fun isWatchingOneVideo(packageName: String, nowElapsedMs: Long): Boolean =
     isActive(packageName, nowElapsedMs) && sessions[packageName]?.visit != Visit.Timed
 
   fun startsSecondVideo(packageName: String, video: YouTubeVideoIdentity): Boolean {
-    val session = sessions[packageName] ?: return false
+    val session = current(packageName) ?: return false
     return when (val visit = session.visit) {
       Visit.Timed -> false
       Visit.AwaitingVideo -> {

@@ -11,8 +11,11 @@ export function getHomeFeedTimeLabel(status: ZenGuardStatus | null, feed: HomeFe
   if (getSupportedAppAvailability(status, app) !== 'installed') return null;
   if (feed === 'instagram' && status.instagramObservationMode) return null;
   // A feed that is not enforcing has no allowance to report.
-  if (feed === 'x' && (status.xObservationMode || getXFeedReadiness(status, 'home') !== 'ready')) return null;
-  if (feed === 'x' && status.xHomeUsageState === 'unknown') return 'Time unavailable';
+  if (feed === 'x' && ((status.xObservationMode && !status.allOfX) || getXFeedReadiness(status, 'home') !== 'ready')) return null;
+  if (feed === 'x' && status.xHomeUsageState === 'unknown') {
+    if (!status.allOfX || !status.xHomeUsedMs) return 'Time unavailable';
+    return 'Last confirmed ' + clock(status.xHomeMinutes * 60000 - status.xHomeUsedMs) + ' left';
+  }
   if (feed === 'instagram' && status.instagramHomeUsageState === 'unknown') return 'Time unavailable';
 
   const allowanceMinutes = feed === 'instagram' ? status.instagramHomeMinutes : status.xHomeMinutes;
@@ -23,6 +26,7 @@ export function getHomeFeedTimeLabel(status: ZenGuardStatus | null, feed: HomeFe
 
   const remainingMs = Math.max(0, allowanceMinutes * 60_000 - usedMs);
   if (remainingMs <= 0) return 'No time left';
+  if (feed === 'x' && status.allOfX) return clock(remainingMs) + ' until an hour off';
   return `${formatDuration(remainingMs)} left`;
 }
 
@@ -32,4 +36,9 @@ function formatDuration(durationMs: number): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
+}
+
+export function clock(ms: number) {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }

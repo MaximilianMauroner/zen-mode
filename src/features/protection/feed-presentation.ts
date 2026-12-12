@@ -10,7 +10,7 @@ export function getFeedPresentation(status: ZenGuardStatus | null, feed: Feed, l
   if (!status) return { statusLabel: loading ? 'Checking' : 'Unavailable', detail: loading ? 'Reading the current status.' : 'The current status could not be read.', tone: 'neutral' as const };
   if (!status.available) return { statusLabel: 'Unavailable', detail: 'Feed protection needs the Android app.', tone: 'neutral' as const };
   if ((feed === 'youtubeHome' && !status.youtubeHomeEnabled) || (feed === 'shorts' && !status.shortsEnabled) || (feed === 'xHome' && !status.xHomeEnabled) || (feed === 'xVideos' && !status.xVideosEnabled)) {
-    return { statusLabel: 'Allowed', detail: feed === 'youtubeHome' ? 'The recommendation feed is allowed.' : feed === 'xHome' ? 'No Home-feed breaks are set.' : 'Scrolling has no feed limit.', tone: 'neutral' as const };
+    return { statusLabel: 'Allowed', detail: feed === 'youtubeHome' ? 'The recommendation feed is allowed.' : feed === 'xHome' ? 'No X breaks are set.' : 'Scrolling has no feed limit.', tone: 'neutral' as const };
   }
   if (feed === 'explore' && !status.instagramExploreBlocked) {
     return { statusLabel: 'Allowed', detail: 'No Explore block is set.', tone: 'neutral' as const };
@@ -57,15 +57,16 @@ function xPresentation(status: ZenGuardStatus, feed: 'xHome' | 'xVideos') {
 
   if (!status.serviceEnabled) return { statusLabel: 'Not running', detail: `Saved: ${saved}. Android access is needed.`, tone: neutral };
   if (!status.protectionEnabled) return { statusLabel: 'Not running', detail: `Saved: ${saved}. Protection is paused.`, tone: neutral };
-  if (status.xObservationMode) return { statusLabel: 'Set up', detail: `Saved: ${saved}. Finish X setup.`, tone: neutral };
+  if (status.xObservationMode && !(status.allOfX && feed === 'xHome')) return { statusLabel: 'Set up', detail: `Saved: ${saved}. Finish X setup.`, tone: neutral };
 
   if (getXFeedReadiness(status, feed === 'xHome' ? 'home' : 'videos') === 'awaiting') {
     const surface = feed === 'xHome' ? 'the Home feed' : 'one video';
     return { statusLabel: 'Check', detail: `Saved: ${saved}. Open ${surface} in X once to start.`, tone: neutral };
   }
   if (feed === 'xHome' && status.xHomeUsageState === 'unknown') {
-    return { statusLabel: 'Unavailable', detail: `${saved}. X Home usage could not be verified; leave X and wait for Zen Mode to reconnect.`, tone: neutral };
+    return { statusLabel: 'Unavailable', detail: `${saved}. Zen Mode could not verify time in X. Leave X and wait for Zen Mode to reconnect.`, tone: neutral };
   }
+  if (feed === 'xHome' && status.allOfX) return { statusLabel: 'Limited', detail: `One hour off after ${status.xHomeMinutes}m across all screens.`, tone: 'accent' as const };
   return { statusLabel: 'Limited', detail: `${saved}.`, tone: 'accent' as const };
 }
 

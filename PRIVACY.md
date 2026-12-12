@@ -62,9 +62,20 @@ Zen Mode stores the following in Android app-private storage:
 - privacy-reduced detection summaries such as timestamps, counters, fixed
   surface/reason values, and observed-signal flags.
 
-The settings lock and setup completion are stored using Expo SecureStore.
-Other guard state is stored in Android SharedPreferences. Active enforcement
-state also exists in memory while the Accessibility service runs.
+Expo SecureStore holds the lock, setup completion and the latest
+setup draft. The draft excludes passcodes. The lock records whether a
+parent controls edits, a time limit or salted passcode verifier, and failed
+attempts. Android keeps edited app rules and their revisions in a private
+Room database. SharedPreferences holds older rules, confirmed usage,
+boot identifiers, visit deadlines and other guard state. Active enforcement
+also uses memory while the Accessibility service runs.
+
+On iPhone and iPad, the native preview stores opaque Screen Time app
+tokens, rules, deadlines, lock references and the Safari preference in a
+local App Group. The Keychain holds passcode verifiers and retry counters.
+The optional Safari extension checks the Shorts preference when loading
+m.youtube.com. It runs only on that site and does not send page contents
+to Zen Mode.
 
 ## Optional recordings and reports
 
@@ -107,12 +118,13 @@ or advertising.
 Rules and configuration remain until the user changes them, clears Zen Mode's
 storage, or uninstalls the app. More specific behavior is:
 
-- daily usage and stop/continue counts apply only to the recorded local day;
-  fields from an older day can remain in private storage until later writes or
-  deletion, but are not counted as current-day usage;
+- daily usage and stop/continue counts apply only to the recorded local day.
+  The two most recent daily usage records let the app restore a local day's
+  total if a time zone change moves the clock back across midnight.
 - rolling usage slices are pruned as they leave the configured rolling window
-  and are capped by the app; removing a rolling rule removes its saved slices;
-- removing a timed-visit rule removes its saved visit-end time;
+  and are capped by the app. Inactive rules can retain their last slices,
+  balances and visit end times until overwritten or app data is cleared.
+  A removal record prevents reactivating a previous rule on upgrade.
 - removing a daily-limit rule does not currently remove that app's saved usage
   field, although it no longer enforces without a rule;
 - detection summaries and other settings remain until overwritten, app storage

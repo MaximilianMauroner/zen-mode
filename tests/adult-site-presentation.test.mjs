@@ -37,7 +37,7 @@ test('enabled rules require an observed browser before claiming active blocking'
 test('an unreadable site list asks for a reset instead of claiming ordinary blocking', () => {
   const unreadable = { ...status, browserSignalMask: 15, adultSiteListUnreadable: true };
   assert.deepEqual(getAdultSitePresentation(unreadable), {
-    detail: 'Your added sites cannot be read · every page is closed. Reset the list.',
+    detail: 'Some added sites may be missing. Review and reset the list.',
     statusLabel: 'Reset',
     tone: 'danger',
   });

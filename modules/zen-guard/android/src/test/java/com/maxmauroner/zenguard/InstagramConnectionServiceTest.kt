@@ -95,6 +95,68 @@ class InstagramConnectionServiceTest {
     }
   }
 
+  @Test fun `Reels replaces Explore once and ignores a queued tap on the old blocker`() {
+    showRoot(node(INSTAGRAM, "explore_grid"))
+    deliver()
+    advance(Duration.ofMillis(20))
+    val stale = button(context.getString(R.string.zen_guard_open_messages))
+
+    showRoot(node(INSTAGRAM, "clips_viewer_view_pager"))
+    deliver()
+    advance(Duration.ofMillis(20))
+    val reels = overlayViews().single()
+    val titles = ArrayList<View>()
+    reels.findViewsWithText(titles, context.getString(R.string.zen_guard_instagram_reels_entry_blocked), View.FIND_VIEWS_WITH_TEXT)
+    assertTrue(titles.isNotEmpty())
+    deliver()
+    stale.performClick()
+    advance(Duration.ofMillis(20))
+    assertTrue(overlayViews().single() === reels)
+    assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
+    assertEquals(2, stoppedToday())
+    assertEquals(1L, enforcementCount(EnforcementReason.INSTAGRAM_REELS))
+  }
+
+  @Test fun `a Zen focused window follows Instagram beneath it across a link and Back`() {
+    showRoot(node(INSTAGRAM, "explore_grid"))
+    deliver()
+    advance(Duration.ofMillis(20))
+    val service = shadowOf(controller.get())
+    showRoot(node(INSTAGRAM, "clips_viewer_view_pager"))
+    service.setRootInActiveWindow(node(context.packageName, "overlay"))
+    deliver()
+    advance(Duration.ofMillis(20))
+    assertEquals(1L, enforcementCount(EnforcementReason.INSTAGRAM_REELS))
+
+    showRoot(node(INSTAGRAM, "feed_recycler_view"))
+    service.setRootInActiveWindow(node(context.packageName, "overlay"))
+    deliver(context.packageName, AccessibilityEvent.TYPE_WINDOWS_CHANGED)
+    advance(Duration.ofMillis(20))
+    assertTrue(overlayViews().isEmpty())
+    assertEquals(2, stoppedToday())
+  }
+
+  @Test fun `Back leaving Instagram clears the blocker on a window list change alone`() {
+    showRoot(node(INSTAGRAM, "explore_grid"))
+    deliver()
+    advance(Duration.ofMillis(20))
+    assertTrue(overlayViews().single().isAttachedToWindow)
+
+    showRoot(node("launcher", "home"))
+    deliver("launcher", AccessibilityEvent.TYPE_WINDOWS_CHANGED)
+    advance(Duration.ofMillis(20))
+    assertTrue(overlayViews().isEmpty())
+  }
+
+  @Test fun `Instagram blocker intercepts touches but leaves Back with Instagram`() {
+    showRoot(node(INSTAGRAM, "explore_grid"))
+    deliver()
+    advance(Duration.ofMillis(20))
+    val flags = (overlayViews().single().layoutParams as WindowManager.LayoutParams).flags
+    assertTrue(flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+    assertEquals(0, flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+  }
+
   @Test fun `a chat opened after Messages is reached stays open`() {
     beginMessagesNavigation()
     val inboxTab = node(INSTAGRAM, "direct_tab").apply { isClickable = true }

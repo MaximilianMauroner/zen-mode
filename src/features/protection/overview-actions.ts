@@ -42,7 +42,7 @@ export function getOverviewAction(status: ZenGuardStatus | null, hasReadError: b
     if ((status.instagramSignalMask & 3) !== 3) return 'check-instagram';
   }
 
-  const xEnabled = status.xHomeEnabled || status.xVideosEnabled;
+  const xEnabled = (!status.allOfX && status.xHomeEnabled) || status.xVideosEnabled;
   const xAvailability = getSupportedAppAvailability(status, 'x');
   if (xEnabled && xAvailability === 'installed' && (status.xObservationMode || hasAwaitingXFeed(status))) return 'set-up-x';
   if (status.adultSiteEnabled && ['check', 'unknown'].includes(getBrowserReadiness(status))) return 'check-sites';

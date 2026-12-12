@@ -59,6 +59,7 @@
     "verify:native": "pnpm run test:native --no-daemon --no-parallel --max-workers=2",
     "verify": "pnpm run verify:app && pnpm run verify:native",
     "test": "node --test tests/*.test.mjs",
+    "test:apple": "sh scripts/test-apple.sh",
     "test:native": "node scripts/run-native-tests.mjs",
     "test:android-fabric-startup": "node scripts/android-fabric-cold-start-regression.mjs",
     "test:android-settings-safety": "node scripts/android-settings-escape-integration.mjs",

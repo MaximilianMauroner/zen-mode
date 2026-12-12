@@ -12,16 +12,17 @@ import {
   passcodeEntryRefusal,
   readLockState,
   requirePasscode,
-  requestUnlock,
   UnreadableLockError,
   updatePasscode,
   type LockState,
 } from '@/features/protection/lock';
+import { getProtectionReadiness } from '@/features/protection/feed-status';
+import { getRuleSnapshot, getZenGuardStatus } from '@/features/protection/native';
 import { colors } from '@/theme/colors';
 import { Lock } from 'lucide-react-native';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View, type TextInput } from 'react-native';
+import { Platform, Text, View, type TextInput } from 'react-native';
 
 type LockDisplay = LockState | { kind: 'unavailable' } | { kind: 'unreadable'; message: string };
 
@@ -44,7 +45,25 @@ async function readLockDisplay(): Promise<LockDisplay> {
   }
 }
 
+async function requirePlan() {
+  const status = await getZenGuardStatus();
+  if (!status.available) throw new Error('Settings locks require the Android app.');
+  const feeds = getProtectionReadiness(status);
+  if (feeds.ready + feeds.pending > 0) return;
+  const { limits, intents, rolling, earn } = await getRuleSnapshot();
+  if (!limits.length && !intents.length && !rolling.length && !earn.length) {
+    throw new Error('Choose an app or site rule before locking settings.');
+  }
+}
+
 export default function LockScreen() {
+  if (Platform.OS !== 'android') {
+    return <Screen><Text className="text-body text-copy">Settings locks are unavailable in this preview.</Text></Screen>;
+  }
+  return <AndroidLockScreen />;
+}
+
+function AndroidLockScreen() {
   const [lock, setLock] = useState<LockDisplay | null>(null);
   const [refreshing, setRefreshing] = useState(true);
   const [selectedDays, setSelectedDays] = useState(7);
@@ -117,15 +136,10 @@ export default function LockScreen() {
 
   const arm = () =>
     runAction(async () => {
+      if (lock?.kind === 'open') await requirePlan();
       await armLock(selectedDays);
       await refresh();
     }, 'The lock could not be set.');
-
-  const askToUnlock = () =>
-    runAction(async () => {
-      await requestUnlock();
-      await refresh();
-    }, 'Could not ask to unlock.');
 
   const keepLocked = () =>
     runAction(async () => {
@@ -142,6 +156,7 @@ export default function LockScreen() {
         const refusal = passcodeEntryRefusal(entry.passcode, entry.confirmation);
         if (refusal) throw new Error(refusal);
       }
+      if (!hasPasscode && entry !== null) await requirePlan();
       let currentPasscode: string | undefined;
       if (hasPasscode) {
         const answer = await gate.request({
@@ -178,9 +193,7 @@ export default function LockScreen() {
             {formatRemaining(timeLock.endsAt, now)}
           </Text>
           <Text className="mt-1 text-support text-muted">
-            {timeLock.kind === 'pending'
-              ? 'Changed your mind? Keep it locked and nothing happens.'
-              : 'Tightening works right now. Loosening needs the wait.'}
+            Settings open on {new Date(timeLock.endsAt).toLocaleString()}. Anyone can edit rules afterward.
           </Text>
           {timeLock.kind === 'pending' ? (
             <PrimaryButton className="mt-4" title={busy ? 'Working…' : 'Keep it locked'} disabled={controlsDisabled} onPress={keepLocked} />
@@ -188,7 +201,7 @@ export default function LockScreen() {
         </Card>
       ) : null}
 
-      {timeLock || lock?.kind === 'open' ? (
+      {(timeLock && !timeLock.parent) || lock?.kind === 'open' ? (
         <View>
           <SectionLabel className="mb-2">{timeLock ? 'Extend' : 'Time lock'}</SectionLabel>
           <Card>
@@ -218,10 +231,6 @@ export default function LockScreen() {
         </View>
       ) : null}
 
-      {timeLock?.kind === 'locked' ? (
-        <DangerButton title={busy ? 'Working…' : 'Ask to unlock'} disabled={controlsDisabled} onPress={askToUnlock} />
-      ) : null}
-
       {hasPasscode || lock?.kind === 'open' ? (
         <View>
           <SectionLabel className="mb-2">Passcode</SectionLabel>
@@ -247,7 +256,7 @@ export default function LockScreen() {
         </View>
       ) : null}
 
-      <Text className="text-caption text-muted">{timeLock ? 'Unlocking takes at least 24 hours and cannot end before the lock expires.' : 'You can tighten limits while locked.'}</Text>
+      <Text className="text-caption text-muted">{timeLock ? 'Settings open on the date shown above.' : hasPasscode && lock.parent ? 'A parent passcode is required for every edit.' : 'You can tighten limits while locked.'}</Text>
       <ErrorNote message={error} />
     </Screen>
   );

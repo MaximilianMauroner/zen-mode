@@ -375,7 +375,10 @@ internal class AppRuleOverlay(
     val timeFormat = DateFormat.getTimeFormat(service)
     startButtons.forEach { (minutes, button) ->
       val visitMs = minOf(minutes * 60_000L, capLeftMs ?: Long.MAX_VALUE)
-      button.text = service.getString(R.string.zen_guard_intent_start, minutes, timeFormat.format(Date(nowWallMs + visitMs)))
+      val end = timeFormat.format(Date(nowWallMs + visitMs))
+      button.text = if (visitMs < minutes * 60_000L) {
+        service.getString(R.string.zen_guard_intent_final, formatAvailabilityCountdown(visitMs), end)
+      } else service.getString(R.string.zen_guard_intent_start, minutes, end)
     }
   }
 

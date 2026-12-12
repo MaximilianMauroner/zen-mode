@@ -20,7 +20,10 @@ const secureStoreUrl = 'data:text/javascript,' + encodeURIComponent(`
   export async function deleteItemAsync(key) { values.delete(key); }
 `);
 const cryptoUrl = 'data:text/javascript,' + encodeURIComponent(`
-  import { createHash, getRandomValues } from 'node:crypto';
+  import { createHash, getRandomValues, pbkdf2Sync } from 'node:crypto';
+  export async function derivePasscode(salt, passcode) {
+    return pbkdf2Sync(passcode, salt, 600000, 32, 'sha256').toString('hex');
+  }
   export { getRandomValues };
   export const CryptoDigestAlgorithm = { SHA256: 'sha256' };
   export async function digestStringAsync(algorithm, data) {
@@ -31,7 +34,7 @@ const cryptoUrl = 'data:text/javascript,' + encodeURIComponent(`
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'expo-secure-store') return nextResolve(secureStoreUrl, context);
-    if (specifier === 'expo-crypto') return nextResolve(cryptoUrl, context);
+    if (specifier === './native' || specifier === 'expo-crypto') return nextResolve(cryptoUrl, context);
     if (specifier === './lock' || specifier === './lock-policy') return nextResolve(specifier + '.ts', context);
     return nextResolve(specifier, context);
   },
@@ -86,6 +89,7 @@ test('Home protects the notice when the user presses Dismiss notice', async () =
   const element = (type, props) => ({ type, props });
   const imports = {
     react,
+    'react-native': { Platform: { OS: 'android' } },
     'react/jsx-runtime': { jsx: element, jsxs: element },
     'expo-router': { useLocalSearchParams: () => ({}), useFocusEffect: (callback) => { focus = callback; } },
     'expo-router/js-top-tabs': { TopTabs: { Screen: 'TopTabs.Screen' } },
@@ -263,7 +267,7 @@ test('a SecureStore read error refuses weakening before any challenge', async ()
   await assert.rejects(authorizePause(async () => true), /Could not read SecureStore/);
   await assert.rejects(readLockState(), /Could not read SecureStore/);
   await assert.rejects(updatePasscode(null, PASSCODE), /Could not read SecureStore/);
-  assert.equal(await authorizeWeakening(false, 'resume protection', () => assert.fail('Unexpected prompt')), true);
+  await assert.rejects(authorizeWeakening(false, 'resume protection', () => assert.fail('Unexpected prompt')), /Could not read SecureStore/);
 });
 
 test('a malformed stored passcode refuses weakening before any challenge', async () => {
@@ -311,4 +315,48 @@ test('a passcode changed during a prompt invalidates the old answer', async () =
     await updatePasscode(passcodeEntry('new focus code'), PASSCODE);
     return PASSCODE;
   }), /passcode lock changed/);
+});
+
+test('parent approval covers tightening and survives a passcode change', async () => {
+  await updatePasscode(passcodeEntry(), undefined, true);
+  await assert.rejects(authorizeWeakening(false, 'add rule', async () => 'bad'), /Incorrect/);
+  await updatePasscode(passcodeEntry('replacement'), PASSCODE);
+  assert.equal(await authorizeWeakening(false, 'add rule', async () => 'replacement'), true);
+  assert.equal(await authorizeWeakening(false, 'add rule', async () => false), false);
+});
+
+test('a parent time lock refuses edits and extension until expiry', async () => {
+  await armLock(1, true);
+  await assert.rejects(authorizeWeakening(false, 'add rule', async () => true), /locked/);
+  await assert.rejects(armLock(7), /locked/);
+});
+
+test('only successful authentication upgrades a legacy digest', async () => {
+  const salt = 'a'.repeat(32);
+  const hash = (await import(cryptoUrl)).digestStringAsync;
+  await store.setItemAsync(LOCK_KEY, JSON.stringify({ version: 2, salt, hash: await hash('sha256', salt + PASSCODE) }));
+  await assert.rejects(authorizePause(async () => 'bad'), /Incorrect/);
+  assert.equal((await lock.readLockRecord()).kdf, undefined);
+  assert.equal(await authorizePause(async () => PASSCODE), true);
+  assert.equal((await lock.readLockRecord()).kdf, 'pbkdf2-sha256-600k');
+  assert.equal(await authorizePause(async () => PASSCODE), true);
+});
+
+test('a change approved against an earlier lock never reaches the rule store', async () => {
+  const previous = await lock.readLockRecord();
+  await armLock(3, true);
+  let committed = false;
+  await assert.rejects(lock.commitWithLock(previous, async () => { committed = true; }), /lock changed/);
+  assert.equal(committed, false);
+});
+
+test('one parent approval commits only the proposed edit', async () => {
+  await updatePasscode(passcodeEntry(), undefined, true);
+  const saved = [];
+  await authorizeWeakening(false, 'add rule', async ({ verifyPasscode }) => {
+    await verifyPasscode(PASSCODE);
+    return PASSCODE;
+  }, async () => { saved.push('one'); });
+  await authorizeWeakening(false, 'add rule', async () => false, async () => { saved.push('two'); });
+  assert.deepEqual(saved, ['one']);
 });

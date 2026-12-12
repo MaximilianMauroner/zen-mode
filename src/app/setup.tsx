@@ -4,9 +4,10 @@ import { PrimaryButton, SecondaryButton } from '@/components/ui/button';
 import { ErrorNote, Screen, ScreenTitle } from '@/components/ui/screen';
 import { PasscodeInput } from '@/components/ui/weakening-gate';
 import { LOCK_DAY_OPTIONS, passcodeEntryRefusal, readLockState } from '@/features/protection/lock';
-import { acceptSetupConsent, finishAndroidSetup, markSetupComplete, readSetupProgress, type SetupLock, type SetupPlan } from '@/features/protection/setup';
-import { KIDS_DAILY_CAP_MINUTES, RECOMMENDED_DEFAULTS_SUMMARY, type GuidedSetupMode } from '@/features/protection/recommended-defaults';
-import { openAccessibilitySettings, openYouTubeNotificationSettings } from '@/features/protection/native';
+import { acceptSetupConsent, finishAndroidSetup, loadDraft, saveDraft, markSetupComplete, readSetupProgress, type SetupLock, type SetupPlan } from '@/features/protection/setup';
+import { KIDS_DAILY_CAP_MINUTES, RECOMMENDED_DEFAULTS_SUMMARY, guidedChoices, newVisit, type GuidedChoices, type GuidedSetupMode } from '@/features/protection/recommended-defaults';
+import { getSupportedAppAvailability, SUPPORTED_APPS } from '@/features/protection/target-availability';
+import { getZenGuardStatus, type ZenGuardStatus, openAccessibilitySettings, openYouTubeNotificationSettings } from '@/features/protection/native';
 import { colors } from '@/theme/colors';
 import { Check, Eye } from 'lucide-react-native';
 import { openURL } from 'expo-linking';
@@ -22,12 +23,13 @@ type SetupStep =
   | { step: 'family-link' }
   | { step: 'mode'; mode?: SetupMode }
   | { step: 'starting-rules'; choice?: StartingRules }
+  | { step: 'apps'; mode: GuidedSetupMode }
   | { step: 'lock'; mode: GuidedSetupMode; lock?: SetupLock }
   | { step: 'access'; plan: SetupPlan; requested: boolean };
 
 const SETUP_MODES = [
-  { mode: 'kids', title: 'Kids', detail: `Timed visits, a ${KIDS_DAILY_CAP_MINUTES}-minute daily cap per app, and a Kids end screen.` },
-  { mode: 'focus', title: 'Focus', detail: 'Timed visits and a Focus end screen for your own device.' },
+  { mode: 'kids', title: 'For a child', detail: `Timed visits, a ${KIDS_DAILY_CAP_MINUTES}-minute daily cap per app, and a Kids end screen.` },
+  { mode: 'focus', title: 'For me', detail: 'Choose a stop time each visit and a daily cap for each app.' },
   { mode: 'customize', title: 'Customize', detail: 'Review the healthy defaults or choose your own rules.' },
 ] as const;
 const STARTING_RULES = [
@@ -38,6 +40,9 @@ const STARTING_RULES = [
 export default function SetupScreen() {
   const android = Platform.OS === 'android';
   const [flow, setFlow] = useState<SetupStep>({ step: 'loading' });
+  const [previewTime, setPreviewTime] = useState(() => Date.now());
+  const [targets, setTargets] = useState<ZenGuardStatus | null>(null);
+  const [choices, setChoices] = useState<GuidedChoices>({ apps: {}, sites: false, allX: true });
   const [consented, setConsented] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -64,6 +69,12 @@ export default function SetupScreen() {
           return;
         }
         const lock = await readLockState();
+        if (lock.kind === 'open') {
+          const [status, draft] = await Promise.all([getZenGuardStatus(), loadDraft()]);
+          if (!mounted) return;
+          setTargets(status);
+          setChoices(guidedChoices(status, draft));
+        }
         if (mounted) setFlow(lock.kind === 'open'
           ? { step: 'mode' }
           : { step: 'access', plan: { mode: 'restore' }, requested: false });
@@ -130,7 +141,6 @@ export default function SetupScreen() {
       const refusal = passcodeEntryRefusal(plan.lock.passcode, plan.lock.confirmation);
       if (refusal) return setError(refusal);
     }
-    if (!android) return finishSetup();
     moveTo({ step: 'access', plan, requested: false });
   };
 
@@ -149,11 +159,22 @@ export default function SetupScreen() {
     );
   }
 
+  if (!android) {
+    return (
+      <Screen>
+        <ScreenTitle title="Preview Zen Mode" description="This preview shows the Android controls. It cannot limit apps or lock settings." />
+        <PrimaryButton title="Explore the preview" disabled={saving} onPress={finishSetup} />
+        <SecondaryButton title="Privacy" onPress={() => router.navigate('/privacy')} />
+        <ErrorNote message={error} />
+      </Screen>
+    );
+  }
+
   if (flow.step === 'mode') {
     const mode = flow.mode;
     return (
       <Screen key="mode">
-        <ScreenTitle title="Set up Zen Mode" description="Kids and Focus apply recommended rules and ask for a stop time in YouTube, Instagram, and X when those apps are installed." />
+        <ScreenTitle title="Set up Zen Mode" description="Choose who controls changes. Then choose apps, daily caps and stop times." />
         <View accessibilityRole="radiogroup" accessibilityLabel="Setup mode" className="gap-3">
           {SETUP_MODES.map((option) => (
             <ChoiceCard key={option.mode} title={option.title} detail={option.detail} selected={mode === option.mode} onPress={() => moveTo({ step: 'mode', mode: option.mode })} />
@@ -161,7 +182,7 @@ export default function SetupScreen() {
         </View>
         <PrimaryButton title="Continue" disabled={!mode} onPress={() => {
           if (mode === 'customize') moveTo({ step: 'starting-rules' });
-          else if (mode) moveTo({ step: 'lock', mode });
+          else if (mode) moveTo({ step: 'apps', mode });
         }} />
         <SecondaryButton title="Privacy" onPress={() => router.navigate('/privacy')} />
       </Screen>
@@ -185,23 +206,77 @@ export default function SetupScreen() {
           </View>
         ) : choice === 'customize' ? <Text className="text-support text-muted">Protection stays paused while you choose rules.</Text> : null}
         <ErrorNote message={error} />
-        <PrimaryButton title={android ? 'Continue' : 'Finish setup'} disabled={!choice || saving} onPress={() => { if (choice) return continueSetup({ mode: choice }); }} />
+        <PrimaryButton title="Continue" disabled={!choice || saving} onPress={() => { if (choice) return continueSetup({ mode: choice }); }} />
         <SecondaryButton title="Back" onPress={() => moveTo({ step: 'mode', mode: 'customize' })} />
+      </Screen>
+    );
+  }
+
+  if (flow.step === 'apps') {
+    const revise = (next: GuidedChoices) => {
+      if (working.current) return;
+      setChoices(next);
+      void saveDraft(next).catch(() => setError('Could not save your draft. Review limits to try again.'));
+    };
+    const update = (name: string, value: ReturnType<typeof newVisit> | null) => {
+      const apps = { ...choices.apps };
+      if (value) apps[name] = value;
+      else delete apps[name];
+      revise({ ...choices, apps });
+    };
+    const empty = !Object.keys(choices.apps).length;
+    return (
+      <Screen key="apps">
+        <ScreenTitle title="Choose apps" description="Only time in the foreground counts toward the daily cap. A visit ends at the chosen time even if you leave. Existing limits stay in place." />
+        {SUPPORTED_APPS.map(({ key, label, packageName }) => {
+          const availability = getSupportedAppAvailability(targets, key);
+          const visit = choices.apps[packageName];
+          return <View key={key} className="gap-3">
+            <ChoiceCard title={label} disabled={availability !== 'installed'} selected={!!visit}
+              detail={availability !== 'installed' ? availability : visit ? 'Included' : 'Tap to include'}
+              onPress={() => update(packageName, visit ? null : newVisit())} />
+            {visit ? <Card className="gap-3">
+              {(['dailyMinutes', 'sessionMinutes', 'cooldownMinutes'] as const).map(field =>
+                <ChipGroup key={field} label={{ dailyMinutes: 'Daily cap', sessionMinutes: 'Longest visit', cooldownMinutes: 'Rest after a visit' }[field]}
+                  options={({ dailyMinutes: [15, 30, 60, 120], sessionMinutes: [1, 5, 10, 15], cooldownMinutes: [0, 5, 15, 60] })[field].map(value => ({ value, label: value ? value + 'm' : 'None' }))}
+                  selected={visit[field]} onSelect={value => update(packageName, { ...visit, [field]: value })} />)}
+              {key === 'x' ? <ChoiceCard title="Count all of X" selected={choices.allX} detail="Messages, search, posts and videos count toward the X timer. The default is five minutes followed by an hour off. Existing settings stay in place." onPress={() => revise({ ...choices, allX: !choices.allX })} /> : null}
+            </Card> : null}
+          </View>;
+        })}
+        <ChoiceCard title="Block adult sites" detail="Check addresses in supported browsers against the local block list." selected={choices.sites} onPress={() => revise({ ...choices, sites: !choices.sites })} />
+        {empty ? <Text className="text-body text-muted">Choose an installed app to add a lock, or go back and choose Customize to finish later.</Text> : null}
+        <ErrorNote message={error} />
+        <PrimaryButton title="Review limits" disabled={empty || saving} onPress={() => run(async () => {
+          await saveDraft(choices);
+          moveTo({ step: 'lock', mode: flow.mode });
+        }, 'Could not save your choices.')} />
+        <SecondaryButton title="Back" onPress={() => moveTo({ step: 'mode', mode: flow.mode })} />
       </Screen>
     );
   }
 
   if (flow.step === 'lock') {
     const { mode, lock } = flow;
-    const selectLock = (next: SetupLock) => moveTo({ step: 'lock', mode, lock: next });
+    const selectLock = (next: SetupLock) => {
+      if (next.kind === 'time') setPreviewTime(Date.now());
+      moveTo({ step: 'lock', mode, lock: next });
+    };
     return (
       <Screen key="lock">
-        <ScreenTitle title="Lock settings" description="Choose how to protect your rules from changes that weaken them." />
+        <ScreenTitle title="Lock settings" description={mode === 'kids' ? 'A parent passcode protects every edit. A time lock freezes all edits until expiry. Neither prevents permission changes or removal.' : 'You can tighten your limits while locked. Looser settings require your passcode or the end of the lock.'} />
+        <Card className="gap-2">
+          {SUPPORTED_APPS.map(({ label, packageName }) => {
+            const rule = choices.apps[packageName];
+            return rule ? <Text className="text-body text-copy" key={packageName}>{label} · {rule.dailyMinutes}m daily · up to {rule.sessionMinutes}m per visit · {rule.cooldownMinutes}m rest</Text> : null;
+          })}
+          <Text className="text-support text-muted">Existing rules stay in place. {choices.sites ? 'Adult sites will be blocked.' : 'Site settings stay unchanged.'}</Text>
+        </Card>
         <View accessibilityRole="radiogroup" accessibilityLabel="Lock type" className="gap-3">
-          <ChoiceCard title="Passcode" detail="Enter the passcode to loosen rules." selected={lock?.kind === 'passcode'} onPress={() => {
+          <ChoiceCard title="Passcode" detail={mode === 'kids' ? 'Recommended for parent approval on every edit.' : 'Enter the passcode to loosen rules.'} selected={lock?.kind === 'passcode'} onPress={() => {
             if (lock?.kind !== 'passcode') selectLock({ kind: 'passcode', passcode: '', confirmation: '' });
           }} />
-          <ChoiceCard title="Time lock" detail="Wait for the lock to end before you loosen rules." selected={lock?.kind === 'time'} onPress={() => {
+          <ChoiceCard title="Time lock" detail="Anyone can edit after the lock ends." selected={lock?.kind === 'time'} onPress={() => {
             if (lock?.kind !== 'time') selectLock({ kind: 'time', days: 7 });
           }} />
         </View>
@@ -213,11 +288,11 @@ export default function SetupScreen() {
           </Card>
         ) : null}
         {lock?.kind === 'time' ? (
-          <ChipGroup label="Lock length" options={LOCK_DAY_OPTIONS.map((days) => ({ value: days, label: `${days}d` }))} selected={lock.days} onSelect={(days) => selectLock({ kind: 'time', days })} />
+          <View className="gap-2"><Text className="text-support text-muted">If locked now, opens {new Date(previewTime + lock.days * 86400000).toLocaleString()}</Text><ChipGroup label="Lock length" options={LOCK_DAY_OPTIONS.map((days) => ({ value: days, label: `${days}d` }))} selected={lock.days} onSelect={(days) => selectLock({ kind: 'time', days })} /></View>
         ) : null}
         <ErrorNote message={error} />
-        <PrimaryButton title={android ? 'Continue' : 'Finish setup'} disabled={!lock || saving} onPress={() => { if (lock) return continueSetup({ mode, lock }); }} />
-        <SecondaryButton title="Back" onPress={() => moveTo({ step: 'mode', mode })} />
+        <PrimaryButton title="Continue" disabled={!lock || saving} onPress={() => { if (lock) return continueSetup({ mode, lock, choices }); }} />
+        <SecondaryButton title="Back" onPress={() => moveTo({ step: 'apps', mode })} />
       </Screen>
     );
   }

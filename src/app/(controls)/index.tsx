@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { RefreshControl, Text, View } from 'react-native';
+import { Platform, RefreshControl, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Clapperboard, Globe2, House, LockKeyhole, Play } from 'lucide-react-native';
 
@@ -9,6 +9,7 @@ import { PrimaryButton, SecondaryButton } from '@/components/ui/button';
 import { GuardNotes } from '@/components/ui/guard-notes';
 import { TopTabs } from 'expo-router/js-top-tabs';
 import { Card, Row, RowGroup } from '@/components/ui/card';
+import { Today } from '@/components/ui/today';
 import { Screen } from '@/components/ui/screen';
 import { useWeakeningGate, WeakeningGateDialog } from '@/components/ui/weakening-gate';
 import { authorizeWeakening } from '@/features/protection/authorize-weakening';
@@ -25,7 +26,7 @@ import { shouldShowCustomizePrompt } from '@/features/protection/setup-policy';
 import { acknowledgeServiceDisabled, openAccessibilitySettings, openBrowserCheck, openInstagram, openYouTube, setInstagramObservationMode, setNativeProtectionEnabled, setObservationMode } from '@/features/protection/native';
 import { colors } from '@/theme/colors';
 
-export default function FeedsScreen() {
+export default function TodayScreen() {
   const { setup } = useLocalSearchParams<{ setup?: string }>();
   const { read: statusRead, refresh } = useSharedGuardStatus();
   const status = readValue(statusRead);
@@ -83,11 +84,11 @@ export default function FeedsScreen() {
     switch (getOverviewAction(status, Boolean(readError))) {
       case 'retry': return { title: 'Try again', run: refresh };
       case 'open-accessibility': return { title: 'Open Android settings', run: openAccessibilitySettings };
-      case 'resume-protection': return { title: 'Resume protection', run: async () => { await setNativeProtectionEnabled(true); await refresh(); } };
+      case 'resume-protection': return { title: 'Resume protection', run: async () => { await authorizeWeakening(false, 'start protection', gate.request, () => setNativeProtectionEnabled(true)); await refresh(); } };
       case 'check-youtube': return { title: 'Check YouTube feeds', run: openYouTube };
-      case 'limit-shorts': return { title: 'Limit Shorts to one', run: async () => { await setObservationMode(false); await refresh(); } };
+      case 'limit-shorts': return { title: 'Limit Shorts to one', run: async () => { await authorizeWeakening(false, 'start protection', gate.request, () => setObservationMode(false)); await refresh(); } };
       case 'check-instagram': return { title: 'Check Instagram feeds', run: openInstagram };
-      case 'start-instagram': return { title: 'Start Instagram protection', run: async () => { await setInstagramObservationMode(false); await refresh(); } };
+      case 'start-instagram': return { title: 'Start Instagram protection', run: async () => { await authorizeWeakening(false, 'start protection', gate.request, () => setInstagramObservationMode(false)); await refresh(); } };
       case 'set-up-x': return { title: 'Set up X', run: async () => { setDrawer('x'); } };
       case 'check-sites': return { title: 'Open default browser to check', run: openBrowserCheck };
       default: return null;
@@ -95,7 +96,7 @@ export default function FeedsScreen() {
   })();
 
   return (
-    <Screen edges={[]} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { if (!busy) void refresh(); }} tintColor={colors.accent} />}>
+    <Screen wide edges={[]} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { if (!busy) void refresh(); }} tintColor={colors.accent} />}>
       <TopTabs.Screen options={{ swipeEnabled: !busy && drawer === null && !siteDrawerOpen }} />
 
       {shouldShowCustomizePrompt(setup, status) ? <Card emphasis>
@@ -108,11 +109,13 @@ export default function FeedsScreen() {
           <Text accessibilityRole="header" className="text-item font-semibold text-copy">Protection was off</Text>
           <Text accessibilityLiveRegion="polite" className="text-support text-muted">{offNotice.message}</Text>
           {status?.serviceEnabled ? <SecondaryButton title="Dismiss notice" disabled={busy} onPress={() => runAction(async () => {
-            if (!await authorizeWeakening(true, 'dismiss the protection notice', gate.request)) return;
-            await acknowledgeServiceDisabled(offNotice.disabledThrough);
+            await authorizeWeakening(true, 'dismiss the protection notice', gate.request, () => acknowledgeServiceDisabled(offNotice.disabledThrough));
             await refresh();
           })} /> : null}
         </Card>
+      ) : null}
+      {status?.allOfX === false && status.xHomeEnabled && status.appAvailability?.x === 'installed' ? (
+        <SecondaryButton title="Review the new all-screen X timer" disabled={!editable} onPress={() => setDrawer('x')} />
       ) : null}
       {nextAction ? (
         <View className="gap-2">
@@ -123,10 +126,13 @@ export default function FeedsScreen() {
       <GuardNotes reads={[statusRead, setupRead]} action={action} />
       <WeakeningGateDialog gate={gate} />
 
+      {Platform.OS === 'android' && status ? <Today status={status} onFeed={setDrawer} /> : null}
       <RowGroup>
+        {Platform.OS !== 'android' ? <>
         <Row icon={Play} label="YouTube" detail={`Home: ${getFeedPresentation(status, 'youtubeHome', loading).statusLabel} · Shorts: ${getFeedPresentation(status, 'shorts', loading).statusLabel}`} onPress={() => setDrawer('youtube')} disabled={!editable} />
         <Row icon={Clapperboard} label="Instagram" detail={`Reels: ${getFeedPresentation(status, 'reels', loading).statusLabel} · Home: ${instagramHomeTime ?? getFeedPresentation(status, 'home', loading).statusLabel} · Explore: ${getFeedPresentation(status, 'explore', loading).statusLabel}`} onPress={() => setDrawer('instagram')} disabled={!editable} />
-        <Row icon={House} label="X" detail={`Home: ${xHomeTime ?? getFeedPresentation(status, 'xHome', loading).statusLabel} · Videos: ${getFeedPresentation(status, 'xVideos', loading).statusLabel}`} onPress={() => setDrawer('x')} disabled={!editable} />
+        <Row icon={House} label="X" detail={`${status?.allOfX ? 'All screens' : 'Home'}: ${xHomeTime ?? getFeedPresentation(status, 'xHome', loading).statusLabel} · Videos: ${getFeedPresentation(status, 'xVideos', loading).statusLabel}`} onPress={() => setDrawer('x')} disabled={!editable} />
+        </> : null}
         <Row
           icon={Globe2}
           label="Sites"

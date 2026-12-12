@@ -33,7 +33,7 @@ export default function ControlsLayout() {
         tabBar={ControlHeader}
         screenOptions={{ lazy: false, animationEnabled: !reduceMotion, sceneStyle: { backgroundColor: colors.night } }}
       >
-        <TopTabs.Screen name="index" options={{ title: 'Feeds' }} />
+        <TopTabs.Screen name="index" options={{ title: 'Today' }} />
         <TopTabs.Screen name="limits" options={{ title: 'App limits' }} />
         <TopTabs.Screen name="lock" options={{ title: 'Lock' }} />
       </TopTabs>

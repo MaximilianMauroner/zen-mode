@@ -77,6 +77,7 @@ internal class InstagramIntervention(
   val isShowing: Boolean get() = renderer.isShowing
 
   fun observe(action: InstagramGuardAction.ShowBlocker, reelsMinutes: Int, debugInfo: InstagramBlockerDebugInfo?) {
+    if (active?.action != action) end()
     val session = active ?: Session(action).also {
       active = it
       recordStop()
@@ -401,13 +402,13 @@ private class InstagramBlockerOverlay(
 
     if (action.reason == InstagramBlockReason.HOME_LIMIT) {
       val messages = compactActionButton(service.getString(R.string.zen_guard_go_to_messages)).apply {
-        setOnClickListener { onOpenMessages() }
+        setOnClickListener { if (root === container) onOpenMessages() }
       }
       actions.addView(messages, matchWrap(bottomMargin = dp(10)))
     }
 
     val leave = actionButton(leaveLabel(action), primary = true).apply {
-      setOnClickListener { onLeave() }
+      setOnClickListener { if (root === container) onLeave() }
     }
     actions.addView(leave, matchWrap())
 
@@ -415,7 +416,7 @@ private class InstagramBlockerOverlay(
     if (hasPause) {
       continueButton = actionButton("", primary = false).apply {
         tag = reelsMinutes
-        setOnClickListener { onContinue() }
+        setOnClickListener { if (root === container) onContinue() }
       }
       actions.addView(continueButton, matchWrap(topMargin = dp(10)))
     }
@@ -437,7 +438,8 @@ private class InstagramBlockerOverlay(
       WindowManager.LayoutParams.MATCH_PARENT,
       WindowManager.LayoutParams.MATCH_PARENT,
       WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-      WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+      // Block touches across the screen while letting Android route Back to Instagram.
+      WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
       PixelFormat.TRANSLUCENT,
     )
     root = container

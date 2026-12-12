@@ -26,6 +26,7 @@ export function getXFeedReadiness(status: ZenGuardStatus | null, feed: XFeed): X
   if (!status) return 'off';
   const enabled = feed === 'home' ? status.xHomeEnabled : status.xVideosEnabled;
   if (!enabled) return 'off';
+  if (feed === 'home' && status.allOfX) return 'ready';
   const bit = feed === 'home' ? X_HOME_SIGNAL : X_VIDEO_SIGNAL;
   return (status.xSignalMask & bit) === bit ? 'ready' : 'awaiting';
 }
@@ -43,7 +44,7 @@ export function hasAwaitingXFeed(status: ZenGuardStatus | null): boolean {
 /** The signals first-time setup waits for, given which X feeds are switched on. */
 export function requiredXSignals(status: ZenGuardStatus | null): number {
   if (!status) return 0;
-  return (status.xHomeEnabled ? X_HOME_SIGNAL : 0) | (status.xVideosEnabled ? X_VIDEO_SIGNAL : 0);
+  return (status.xHomeEnabled && !status.allOfX ? X_HOME_SIGNAL : 0) | (status.xVideosEnabled ? X_VIDEO_SIGNAL : 0);
 }
 
 /** True once every switched-on X feed has been seen, which is what starts protection. */

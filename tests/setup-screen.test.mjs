@@ -10,6 +10,7 @@ import { RECOMMENDED_DEFAULTS_SUMMARY } from '../src/features/protection/recomme
 const moduleUrl = (source) => 'data:text/javascript,' + encodeURIComponent(source);
 const secureStoreUrl = moduleUrl(`
   export const values = new Map();
+  export async function deleteItemAsync(key) { values.delete(key); }
   export let nextWriteError;
   export function failNextWrite(error) { nextWriteError = error; }
   export async function getItemAsync(key) { return values.get(key) ?? null; }
@@ -32,6 +33,23 @@ const cryptoUrl = moduleUrl(`
 `);
 const reactNativeUrl = moduleUrl("export const Platform = { OS: 'android' };");
 const nativeUrl = moduleUrl(`
+  import { pbkdf2Sync } from 'node:crypto';
+  export async function derivePasscode(salt, passcode) { return pbkdf2Sync(passcode, salt, 10, 32, 'sha256').toString('hex'); }
+  export async function getRuleSnapshot() {
+    return { revisions: {}, limits: await getAppLimits(), intents: await getIntentApps(),
+      rolling: await getRollingLimits(), earn: await getEarnRules(), now: Date.now() };
+  }
+  export async function replaceRules(commands) {
+    if (commands.some(c => c.packageName === status.failVisitFor)) {
+      status.failVisitFor = undefined;
+      throw new Error('Could not save the timed visit');
+    }
+    for (const {packageName, rule} of commands) {
+      await setAppLimit(packageName, rule.dailyMinutes, false);
+      await setIntentApp(packageName, rule.sessionMinutes, rule.cooldownMinutes);
+    }
+  }
+  export async function enableAllXScreens() { status.allX = true; }
   export const status = {};
   export const calls = [];
   export async function getZenGuardStatus() {
@@ -167,6 +185,7 @@ async function mountSetup() {
     '@/features/protection/setup': setupActions,
     '@/features/protection/lock': lock,
     '@/features/protection/recommended-defaults': await import('../src/features/protection/recommended-defaults.ts'),
+    '@/features/protection/target-availability': await import('../src/features/protection/target-availability.ts'),
     '@/features/protection/native': native,
     '@/theme/colors': { colors: {} },
   };
@@ -191,7 +210,11 @@ async function mountSetup() {
   await new Promise(setImmediate);
   return {
     press, props, find: locate,
-    async chooseMode(mode) { await press(mode); await press('Continue'); },
+    async chooseMode(mode) {
+      await press(mode);
+      await press('Continue');
+      if (mode !== 'Customize' && Platform.OS === 'android') await press('Review limits');
+    },
     chooseStartingRules: (value) => locate((node) => node.props?.label === 'Starting rules').props.onSelect(value),
     selectDays: (days) => locate((node) => node.props?.label === 'Lock length').props.onSelect(days),
     enter: (label, value) => locate((node) => node.type === 'PasscodeInput' && node.props.label === label).props.onChangeText(value),
@@ -207,12 +230,12 @@ async function mountSetup() {
   };
 }
 
-const recommendedRules = { youtube: [true, false], x: [true, true, 5], instagram: [30, 5, 5, true], adultSites: true };
+const recommendedRules = { youtube: [true, false], x: [true, true, 5], instagram: [30, 5, 5, true] };
 const timedVisit = { sessionMinutes: 5, cooldownMinutes: 5 };
 
 test('guided setup can open optional YouTube Notification access before Android Accessibility', async () => {
   const view = await setup();
-  await view.chooseMode('Focus');
+  await view.chooseMode('For me');
   await view.press('Time lock');
   await view.press('Continue');
 
@@ -229,7 +252,7 @@ test('guided setup can open optional YouTube Notification access before Android 
 
 test('Kids setup confirms a passcode, waits for access, and caps only installed apps before Family Link', async () => {
   const view = await setup({ appAvailability: { youtube: 'installed', instagram: 'installed', x: 'absent' } });
-  await view.chooseMode('Kids');
+  await view.chooseMode('For a child');
   await view.press('Passcode');
   view.enter('Passcode', 'family code');
   view.enter('Confirm passcode', 'different code');
@@ -252,7 +275,7 @@ test('Kids setup confirms a passcode, waits for access, and caps only installed 
   await view.returnToApp(true);
   assert.equal(await setupActions.hasCompletedSetup(), false);
   assert.equal(native.status.protectionEnabled, true);
-  assert.deepEqual(native.status.rules, { adultSites: true });
+  assert.deepEqual(native.status.rules, {});
   assert.equal(native.status.endScreen, 'kids');
   assert.deepEqual(native.status.dailyCaps, { 'com.google.android.youtube': 60, 'com.instagram.android': 60 });
   assert.deepEqual(native.status.visits, { 'com.google.android.youtube': timedVisit, 'com.instagram.android': timedVisit });
@@ -271,7 +294,7 @@ test('Focus setup keeps the recommended rules, adds timed visits and arms the ch
   const now = Date.UTC(2026, 10, 18);
   t.mock.timers.enable({ apis: ['Date'], now });
   const view = await setup();
-  await view.chooseMode('Focus');
+  await view.chooseMode('For me');
   await view.press('Time lock');
   view.selectDays(3);
   await view.press('Continue');
@@ -281,8 +304,9 @@ test('Focus setup keeps the recommended rules, adds timed visits and arms the ch
   assert.equal((await lock.readLockState()).kind, 'open');
   await view.press('Lock for 3 days and finish');
 
-  assert.deepEqual(native.status.rules, { adultSites: true });
-  assert.deepEqual(native.status.dailyCaps, {});
+  assert.deepEqual(native.status.rules, {});
+  assert.deepEqual(native.status.dailyCaps, { 'com.google.android.youtube': 60, 'com.instagram.android': 60, 'com.twitter.android': 60 });
+  assert.equal(native.status.allX, true);
   assert.deepEqual(native.status.visits, {
     'com.google.android.youtube': timedVisit,
     'com.instagram.android': timedVisit,
@@ -335,7 +359,7 @@ test('Customize can still apply the healthy defaults without arming a new lock o
 test('setup with an existing lock restores access without replacing rules or the lock', async () => {
   const view = await setup({ activePasscode: 'existing code', endScreen: 'kids' });
   native.status.visits = { 'com.google.android.youtube': { sessionMinutes: 1, cooldownMinutes: 30 } };
-  assert.equal(view.props('Focus'), undefined);
+  assert.equal(view.props('For me'), undefined);
   view.consent();
   await view.press('Continue to Android access');
   await view.returnToApp(true);
@@ -361,7 +385,7 @@ test('guided setup with no lock leaves existing rules and feed observation uncha
   native.status.observation = { ...observation };
   assert.equal((await lock.readLockState()).kind, 'open');
 
-  await view.chooseMode('Kids');
+  await view.chooseMode('For a child');
   await view.press('Time lock');
   await view.press('Continue');
   view.consent();
@@ -379,7 +403,7 @@ test('guided setup with no lock leaves existing rules and feed observation uncha
 
 test('a lock write failure leaves the saved rules paused and setup can finish on retry', async () => {
   const view = await setup();
-  await view.chooseMode('Focus');
+  await view.chooseMode('For me');
   await view.press('Time lock');
   await view.press('Continue');
   view.consent();
@@ -410,7 +434,7 @@ test('Kids setup retries an unfinished timed visit and preserves a user cap of t
   const instagram = 'com.instagram.android';
   native.status.dailyCaps[instagram] = 60;
   native.status.failVisitFor = youtube;
-  await view.chooseMode('Kids');
+  await view.chooseMode('For a child');
   await view.press('Time lock');
   await view.press('Continue');
   view.consent();
@@ -419,7 +443,7 @@ test('Kids setup retries an unfinished timed visit and preserves a user cap of t
   await view.press('Lock for 7 days and finish');
 
   assert.ok(view.find((node) => node.props?.message === 'Could not save the timed visit'));
-  assert.deepEqual(native.status.dailyCaps, { [instagram]: 60, [youtube]: 60 });
+  assert.deepEqual(native.status.dailyCaps, { [instagram]: 60 });
   assert.deepEqual(native.status.visits, {});
 
   await view.press('Lock for 7 days and finish');
@@ -428,25 +452,25 @@ test('Kids setup retries an unfinished timed visit and preserves a user cap of t
   assert.ok(view.props('Open Google Family Link'));
 });
 
-test('switching from an unfinished Kids setup to Focus removes only the pending daily cap', async () => {
+test('switching personas after a failed batch preserves existing rules and applies the selected cap', async () => {
   const kids = await setup({ appAvailability: { youtube: 'installed', instagram: 'installed', x: 'absent' } });
   const youtube = 'com.google.android.youtube';
   const instagram = 'com.instagram.android';
   native.status.dailyCaps[instagram] = 60;
   native.status.failVisitFor = youtube;
-  await kids.chooseMode('Kids');
+  await kids.chooseMode('For a child');
   await kids.press('Time lock');
   await kids.press('Continue');
   kids.consent();
   await kids.press('Continue to Android access');
   await kids.returnToApp(true);
   await kids.press('Lock for 7 days and finish');
-  assert.deepEqual(native.status.dailyCaps, { [instagram]: 60, [youtube]: 60 });
+  assert.deepEqual(native.status.dailyCaps, { [instagram]: 60 });
   assert.deepEqual(native.status.visits, {});
   assert.equal((await lock.readLockState()).kind, 'open');
 
   const focus = await mountSetup();
-  await focus.chooseMode('Focus');
+  await focus.chooseMode('For me');
   await focus.press('Time lock');
   await focus.press('Continue');
   focus.consent();
@@ -454,7 +478,7 @@ test('switching from an unfinished Kids setup to Focus removes only the pending 
   await focus.returnToApp(true);
   await focus.press('Lock for 7 days and finish');
 
-  assert.deepEqual(native.status.dailyCaps, { [instagram]: 60 });
+  assert.deepEqual(native.status.dailyCaps, { [instagram]: 60, [youtube]: 60 });
   assert.deepEqual(native.status.visits, { [youtube]: timedVisit });
   assert.equal((await lock.readLockState()).kind, 'locked');
   assert.equal(focus.destination, '/');
@@ -463,7 +487,7 @@ test('switching from an unfinished Kids setup to Focus removes only the pending 
 test('losing access after the lock is armed keeps the lock and lets setup resume after relaunch', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 18) });
   const view = await setup();
-  await view.chooseMode('Kids');
+  await view.chooseMode('For a child');
   await view.press('Time lock');
   view.selectDays(1);
   await view.press('Continue');
@@ -496,16 +520,16 @@ test('losing access after the lock is armed keeps the lock and lets setup resume
   assert.equal(relaunched.destination, '/');
 });
 
-test('Kids on web can finish setup and reach Home without Android access or Family Link', async (t) => {
+test('the web preview skips unsupported rules and credentials', async (t) => {
   globalThis.localStorage = {
     getItem: (key) => previewStorage.get(key) ?? null,
     setItem: (key, value) => { previewStorage.set(key, value); },
   };
   t.after(() => { delete globalThis.localStorage; });
   const view = await setup({ platform: 'web' });
-  await view.chooseMode('Kids');
-  await view.press('Time lock');
-  await view.press('Finish setup');
+  assert.equal(view.props('For a child'), undefined);
+  assert.equal(view.props('Passcode'), undefined);
+  await view.press('Explore the preview');
   assert.equal(view.destination, '/');
   assert.equal(await setupActions.hasCompletedSetup(), true);
   assert.equal(view.props('Open Google Family Link'), undefined);
@@ -513,4 +537,41 @@ test('Kids on web can finish setup and reach Home without Android access or Fami
   assert.deepEqual(native.calls, []);
   assert.deepEqual(native.status.visits, {});
   assert.equal((await lock.readLockState()).kind, 'open');
+});
+
+test('the Expo iOS preview cannot collect a passcode or claim to apply a plan', async () => {
+  const view = await setup({ platform: 'ios' });
+  assert.equal(view.props('For me'), undefined);
+  assert.equal(view.props('Passcode'), undefined);
+  await view.press('Explore the preview');
+  assert.equal(view.destination, '/');
+  assert.deepEqual(native.calls, []);
+  assert.equal((await lock.readLockState()).kind, 'open');
+});
+
+test('empty setup cannot arm a lock, and sites require explicit selection', async () => {
+  const view = await setup({ appAvailability: { youtube: 'absent', instagram: 'unknown', x: 'installed' } });
+  await view.press('For a child');
+  await view.press('Continue');
+  await view.press('X');
+  assert.equal(view.props('Review limits').disabled, true);
+  assert.deepEqual((await setupActions.loadDraft()).apps, {});
+  assert.equal((await lock.readLockState()).kind, 'open');
+  await view.press('X');
+  await view.press('Block adult sites');
+  await view.press('Review limits');
+  await view.press('Passcode');
+  view.enter('Passcode', 'family password');
+  view.enter('Confirm passcode', 'family password');
+  await view.press('Continue');
+  assert.ok(!JSON.stringify([...store.values.values()]).includes('family password'));
+  const draft = await setupActions.loadDraft();
+  assert.equal(draft.sites, true);
+  assert.deepEqual(Object.keys(draft.apps), ['com.twitter.android']);
+  view.consent();
+  await view.press('Continue to Android access');
+  await view.returnToApp(true);
+  assert.equal(native.status.rules.adultSites, true);
+  assert.equal((await lock.readLockRecord()).parent, true);
+  assert.equal(await setupActions.loadDraft(), undefined);
 });

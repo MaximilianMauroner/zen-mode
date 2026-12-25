@@ -19,6 +19,7 @@ internal class RollingLimitStore(context: Context) {
   private val preferences = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
   private val storedRules = StoredJsonObject(preferences, KEY_RULES, "rolling limits")
   private val storedUsage = StoredJsonObject(preferences, KEY_USAGE, "rolling usage")
+  @Volatile private var decoded: DecodedEvents? = null
 
   /** Package name to its rolling rule. Malformed entries are skipped. */
   fun enforcedRules(): Map<String, RollingRule> = AppPolicies.effective(storedRules.readOrNull()?.let(::parseRules).orEmpty(), AppPolicy::rolling)
@@ -86,7 +87,21 @@ internal class RollingLimitStore(context: Context) {
 
   private fun usageRaw(): JSONObject = storedUsage.readOrNull() ?: JSONObject()
 
+  /** The events decoded last, valid only while the stored text they came from is unchanged. */
+  private class DecodedEvents(val packageName: String, val stored: String?, val events: List<RollingEvent>)
+
+  /** The countdown asks on every accessibility event, but usage changes only when time is banked. */
   private fun readEvents(packageName: String): List<RollingEvent> {
+    val stored = try {
+      preferences.getString(KEY_USAGE, null)
+    } catch (_: ClassCastException) {
+      null
+    }
+    decoded?.let { if (it.packageName == packageName && it.stored == stored) return it.events }
+    return decodeEvents(packageName).also { decoded = DecodedEvents(packageName, stored, it) }
+  }
+
+  private fun decodeEvents(packageName: String): List<RollingEvent> {
     val entries = usageRaw().optJSONArray(packageName) ?: return emptyList()
     return (0 until entries.length()).mapNotNull { index ->
       val slice = entries.optJSONArray(index) ?: return@mapNotNull null

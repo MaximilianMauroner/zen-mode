@@ -80,6 +80,63 @@ class AdultSiteRuleStoreTest {
     assertEquals(CustomHosts.Readable(setOf("example.com")), store.customHosts())
   }
 
+  @Test fun `a missing list with a backup keeps blocking and refuses edits until a reset`() {
+    store.add("example.com")
+    preferences.edit().remove(CUSTOM_HOSTS).commit()
+
+    assertEquals(CustomHosts.Unreadable(setOf("example.com")), store.customHosts())
+    assertTrue(AdultSitePolicy.isBlocked("www.example.com", store.customHosts()))
+    assertThrows(IllegalStateException::class.java) { store.add("second.example") }
+    assertThrows(IllegalStateException::class.java) { store.remove("example.com") }
+    assertEquals(CustomHosts.Unreadable(setOf("example.com")), store.customHosts())
+
+    store.resetCustomHosts()
+    assertEquals(CustomHosts.Readable(emptySet()), store.customHosts())
+    store.add("second.example")
+    assertEquals(CustomHosts.Readable(setOf("second.example")), store.customHosts())
+  }
+
+  @Test fun `a list with a damaged entry keeps the lost site and refuses edits`() {
+    store.add("one.example")
+    store.add("two.example")
+    listOf("[\"one.example\",\"???\"]", "[\"one.example\",null]", "[\"one.example\",3.5]").forEach { damaged ->
+      preferences.edit().putString(CUSTOM_HOSTS, damaged).commit()
+      assertEquals(damaged, CustomHosts.Unreadable(setOf("one.example", "two.example")), store.customHosts())
+      assertThrows(IllegalStateException::class.java) { store.add("three.example") }
+      assertEquals(damaged, preferences.getString(CUSTOM_HOSTS, null))
+    }
+  }
+
+  @Test fun `a damaged entry without a backup keeps the valid sites blocked`() {
+    preferences.edit().putString(CUSTOM_HOSTS, "[\"one.example\",\"???\"]").commit()
+    assertTrue(AdultSitePolicy.isBlocked("one.example", store.customHosts()))
+  }
+
+  @Test fun `an upgraded list gets a backup without an edit`() {
+    preferences.edit().putString(CUSTOM_HOSTS, "[\"example.com\"]").commit()
+    assertEquals(CustomHosts.Readable(setOf("example.com")), store.customHosts())
+
+    preferences.edit().remove(CUSTOM_HOSTS).commit()
+    assertEquals(CustomHosts.Unreadable(setOf("example.com")), store.customHosts())
+  }
+
+  @Test fun `an upgraded list stays editable and removals reach the backup`() {
+    preferences.edit().putString(CUSTOM_HOSTS, "[\"one.example\",\"two.example\"]").commit()
+    store.customHosts()
+    store.remove("one.example")
+    preferences.edit().remove(CUSTOM_HOSTS).commit()
+    assertEquals(CustomHosts.Unreadable(setOf("two.example")), store.customHosts())
+  }
+
+  @Test fun `an emptied list that goes missing needs no reset`() {
+    store.add("example.com")
+    store.remove("example.com")
+    preferences.edit().remove(CUSTOM_HOSTS).commit()
+    assertEquals(CustomHosts.Readable(emptySet()), store.customHosts())
+    store.add("second.example")
+    assertEquals(CustomHosts.Readable(setOf("second.example")), store.customHosts())
+  }
+
   @Test fun `an enabled flag stored as the wrong type counts as on`() {
     preferences.edit().putString(ENABLED, "false").commit()
     assertTrue(store.enabled)

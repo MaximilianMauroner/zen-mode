@@ -10,7 +10,7 @@ with `cancel-in-progress: false`.
 
 The phase timeouts are planning budgets, not measured hosted build times.
 Historical local APK and AAB builds together took about 22–30 minutes for Zen
-Mode. The first hosted build remains unverified.
+Mode.
 
 ## Credentials and activation
 
@@ -32,14 +32,10 @@ cancellation. The raw JSON is not passed to the build step. Raw EAS logs stay in
 private files and are never uploaded as artifacts. Do not print tokens, key JSON,
 or EAS logs when diagnosing a run.
 
-Before the first dispatch, the parent/operator must copy the exact current coding
-ledger history to an orphan `release-state` branch in this repository, in
-`ledger.json`. Do not seed from app metadata, create an empty ledger, or reset
-failed attempts. The runtime refuses missing/uninitialized state. The parent owns
-this one-time cutover, live secret verification, removal of the old live Mac
-schedule, and the first hosted dispatch. This code change does not perform them.
-The workflow becomes schedulable on merge. Missing secrets or state stop it before
-reservation. Keep the old live scheduler disabled before activating hosted runs.
+Do not seed the `release-state` ledger from app metadata, create an empty ledger,
+or reset failed attempts. The runtime refuses missing/uninitialized state.
+Missing secrets or state stop the workflow before reservation. Keep the old Mac
+schedule disabled.
 
 ## Durable state and source checks
 
@@ -213,11 +209,7 @@ app installed through Play with its app-signing certificate.
 ## Checks
 
 ```sh
-pnpm test
-pnpm run test:nightly
-pnpm exec tsc --noEmit
-pnpm run lint
-pnpm exec expo export --platform web
+pnpm run verify:app
 ```
 
 Pure/mocked tests cover transition rules, competing Contents API writers, missing

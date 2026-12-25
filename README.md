@@ -80,10 +80,8 @@ device. It uses `scrcpy` when available.
 ## Check changes
 
 ```bash
-pnpm test
-pnpm exec tsc --noEmit
-pnpm run lint
-pnpm exec expo export --platform web
+pnpm run verify      # app checks and Kotlin tests (needs the Android SDK and a JDK)
+pnpm run verify:app  # app checks only
 ```
 
 Run `pnpm run android` after a change to `modules/zen-guard/` or Android app

@@ -457,6 +457,37 @@ class InstagramGuardStateMachineTest {
     )
   }
 
+  @Test
+  fun settledEntryEventSetsTheSharedReel() {
+    val state = InstagramGuardStateMachine()
+    state.next(InstagramSurface.DIRECT_MESSAGES, false, 1_000, settings, dmThreadClicked = true)
+
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 2_000, from = 0, to = 0), settings))
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 5_000, from = 0, to = 1), settings))
+    assertEquals(
+      InstagramGuardAction.ShowBlocker(InstagramBlockReason.REELS_SWIPE, 35_100),
+      state.next(pagerScroll(nowMs = 5_100, from = 1, to = 1), settings),
+    )
+  }
+
+  @Test
+  fun settlingAgainOnTheEntryPageStaysAllowed() {
+    val state = InstagramGuardStateMachine()
+    state.next(InstagramSurface.DIRECT_MESSAGES, false, 1_000, settings, dmThreadClicked = true)
+
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 2_000, from = 0, to = 0), settings))
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 3_500, from = 0, to = 0), settings))
+  }
+
+  @Test
+  fun partialEntryEventWaitsForTheFirstSettledPage() {
+    val state = InstagramGuardStateMachine()
+    state.next(InstagramSurface.DIRECT_MESSAGES, false, 1_000, settings, dmThreadClicked = true)
+
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 2_000, from = 0, to = 1), settings))
+    assertEquals(InstagramGuardAction.None, state.next(pagerScroll(nowMs = 2_100, from = 1, to = 1), settings))
+  }
+
   private fun openReelFromDm(): InstagramGuardStateMachine = InstagramGuardStateMachine().also { state ->
     state.next(InstagramSurface.DIRECT_MESSAGES, false, 1_000, settings, dmThreadClicked = true)
     assertEquals(

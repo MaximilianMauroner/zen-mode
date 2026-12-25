@@ -209,7 +209,11 @@ app installed through Play with its app-signing certificate.
 ## Checks
 
 ```sh
-pnpm run verify:app
+pnpm test
+pnpm run test:nightly
+pnpm exec tsc --noEmit
+pnpm run lint
+pnpm exec expo export --platform web
 ```
 
 Pure/mocked tests cover transition rules, competing Contents API writers, missing

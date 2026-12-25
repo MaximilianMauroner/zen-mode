@@ -150,7 +150,24 @@ class ZenGuardAccessibilityService : AccessibilityService() {
       if (hasActiveProtection() && interactiveAndUnlocked()) wholeApp.resumeForeground()
       x.start()
       instagram.start()
+      inspectForegroundAfterStartup()
       remainingTimeOverlay.refresh()
+    }
+  }
+
+  /**
+   * Events that arrive while the rules load are dropped, and a still page sends no more.
+   * Check the app in front once, unless an app card already covers it.
+   */
+  private fun inspectForegroundAfterStartup() {
+    if (!hasActiveProtection() || !interactiveAndUnlocked() || !canRunEnforcementAction() || wholeApp.hasRequestedCard) return
+    val root = focusedApplication() ?: return
+    val foreground = root.packageName?.toString() ?: return
+    if (wholeApp.isClosingPackage(foreground)) return
+    when {
+      BrowserUrlDetector.supports(foreground) -> browserIntervention?.observe(foreground, root)
+      foreground == INSTAGRAM_PACKAGE -> instagram.observe(null, root)
+      foreground == YOUTUBE_PACKAGE -> youtube.observe(null, root)
     }
   }
 

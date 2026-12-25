@@ -10,7 +10,7 @@ with `cancel-in-progress: false`.
 
 The phase timeouts are planning budgets, not measured hosted build times.
 Each release builds only the AAB that Google Play receives. Hosted releases that
-also built an APK spent 34–48 minutes in the build step.
+also built an APK spent about 33–48 minutes in the build step.
 
 ## Credentials and activation
 

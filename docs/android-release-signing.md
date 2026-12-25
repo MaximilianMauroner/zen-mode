@@ -29,10 +29,10 @@ terminal output into an issue.
 ## Build and verify
 
 Use `pnpm run release:internal` from the synced release checkout. The shared
-ledger reserves one patch version and Android version code for both artifacts.
+ledger reserves one patch version and Android version code for the one AAB it builds.
 EAS local builds use the existing remote credential with `--freeze-credentials`.
-The release runner checks the APK and AAB package, version, signatures, and
-pinned upload certificate before submitting the AAB to Internal testing.
+The release runner checks the AAB's package, version, signature, and pinned
+upload certificate before submitting it to Internal testing. It builds no APK.
 See [nightly releases](nightly.md) for setup and the daily attempt rule.
 
 The local `ZEN_MODE_UPLOAD_*` values remain supported by the native Gradle

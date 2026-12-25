@@ -69,6 +69,8 @@ internal abstract class RuleDao {
       val previous = existing[row.packageName]
       if (previous == row) continue
       check(row.revision == (previous?.revision ?: 0) + 1) { "Rules changed. Review them and try again." }
+      // A new revision retires the running visit, so saving the same rule must not create one.
+      if (previous?.copy(revision = row.revision) == row) continue
       put(row)
     }
     return read()

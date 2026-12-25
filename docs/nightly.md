@@ -9,8 +9,8 @@ can run. Each phase has a bounded timeout and one workflow concurrency group
 with `cancel-in-progress: false`.
 
 The phase timeouts are planning budgets, not measured hosted build times.
-Historical local APK and AAB builds together took about 22–30 minutes for Zen
-Mode. The first hosted build remains unverified.
+Each release builds only the AAB that Google Play receives. Hosted releases that
+also built an APK spent 34–48 minutes in the build step.
 
 ## Credentials and activation
 
@@ -83,8 +83,8 @@ Hosted releases use six fresh GitHub-hosted runners:
   dependencies inside its build workspace and runs build hooks with Expo access.
   No Play key or GitHub write token is present on this runner.
 - `upload` starts on a fresh read-only runner. It downloads the immutable artifact
-  ID from the build job and verifies both packages, reserved identities, and
-  approved signatures without secrets. Only the following upload step receives
+  ID from the build job and verifies the AAB, its reserved identity, and
+  its approved signature without secrets. Only the following upload step receives
   Play access. It creates the key with mode 0600, uploads only Internal, and removes
   the key. This runner receives no Expo credentials or GitHub write token and
   never installs app dependencies or executes app code.
@@ -114,7 +114,7 @@ bundletool 1.18.3 are configured. Action versions are pinned by full commit SHA;
 checkout/setup-node/setup-java v5 and upload-artifact v6 use Node 24. The runner
 checks actual free disk space and total memory. If needed it removes only unused
 preinstalled .NET/Haskell/CodeQL toolchains before checking the 15 GiB disk and
-8 GiB RAM minimums. Resource preflight repeats after source checks and before each EAS build so
+8 GiB RAM minimums. Resource preflight repeats after source checks and before the EAS build so
 dependency install and export cannot consume the required build space unnoticed.
 
 Download caches use exact keys scoped to Ubuntu 24.04, runner architecture, and
@@ -190,9 +190,9 @@ cutover, with current history preserved.
 
 ## Output and upload
 
-Both artifacts must match the reserved package, version, versionCode, and existing
+The AAB must match the reserved package, version, versionCode, and existing
 approved upload certificate. Bundle validation and signature checks stay unchanged.
-Only verified APK/AAB copies and sanitized `release.json` records are retained as
+Only the verified AAB copy and sanitized `release.json` records are retained as
 GitHub artifacts for 30 days. Unverified build files and raw EAS logs are excluded.
 Local artifacts default to `~/Downloads/lab4code-releases/zen-mode`; set
 `RELEASE_ARTIFACTS_DIR` to change the output path.
@@ -207,8 +207,9 @@ The AAB goes directly to the fixed Google Play `internal` track with one
 `completed` release. Returned versionCode must match before track mutation.
 `changesInReviewBehavior=ERROR_IF_IN_REVIEW` protects an existing review; there is
 no retry, production promotion, or draft fallback. Install updates through Play
-Internal testing. The raw APK uses the upload certificate and may not update an
-app installed through Play with its app-signing certificate.
+Internal testing. Releases keep no APK. To get one, build the `nightly-apk` EAS
+profile by hand. That APK uses the upload certificate and may not update an app
+installed through Play with its app-signing certificate.
 
 ## Checks
 

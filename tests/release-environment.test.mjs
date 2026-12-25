@@ -76,7 +76,7 @@ test('preflight checks the selected CLI against the release source before reserv
 }));
 
 test('failure evidence has only a known stage and fixed sanitized message', () => {
-  for (const stage of ['preflight', 'checks', 'apk-build', 'aab-build', 'artifact-verify', 'play-upload']) {
+  for (const stage of ['preflight', 'checks', 'aab-build', 'artifact-verify', 'play-upload']) {
     assert.deepEqual(releaseFailure(stage), { stage, message: `Release failed during ${stage}; inspect the private host logs` });
   }
 });

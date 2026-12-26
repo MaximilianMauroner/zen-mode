@@ -29,11 +29,7 @@ internal class EarnedTimeStore(context: Context) {
   private val storedBalances = StoredJsonObject(preferences, KEY_BALANCES, "earned time")
 
   /** Guarded package name to its rule. Malformed entries are skipped. */
-  fun enforcedRules(): Map<String, EarnRule> {
-    val rules = AppPolicies.effective(storedRules.readOrNull()?.let(::parseRules).orEmpty(), AppPolicy::earn)
-    // Keep saved rules editable. Only suspend the mutually dependent members until repaired.
-    return rules.filterKeys { name -> habitCycleEntry(name) { rules[it]?.habitPackage } != name }
-  }
+  fun enforcedRules(): Map<String, EarnRule> = AppPolicies.effective(storedRules.readOrNull()?.let(::parseRules).orEmpty(), AppPolicy::earn)
 
   fun rulesOrThrow(): Map<String, EarnRule> = AppPolicies.effective(parseRules(storedRules.read()), AppPolicy::earn)
 
@@ -44,6 +40,12 @@ internal class EarnedTimeStore(context: Context) {
       if (!isValidRule(packageName, rule)) return@mapNotNull null
       packageName to rule
     }.toMap()
+
+  /** Leave circular rules editable but suspend the mutually dependent members until repaired. */
+  fun applicableRules(): Map<String, EarnRule> {
+    val rules = enforcedRules()
+    return rules.filterKeys { name -> habitCycleEntry(name) { rules[it]?.habitPackage } != name }
+  }
 
   /** Saving over an existing rule keeps the time already earned. */
   fun setRule(packageName: String, rule: EarnRule) {
@@ -73,7 +75,7 @@ internal class EarnedTimeStore(context: Context) {
     if (durationMs <= 0L) return
     val balances = balances()
     var changed = false
-    enforcedRules().forEach { (guarded, rule) ->
+    applicableRules().forEach { (guarded, rule) ->
       val delta = when (packageName) {
         rule.habitPackage -> durationMs * rule.rewardMinutes / rule.habitMinutes
         guarded -> -durationMs

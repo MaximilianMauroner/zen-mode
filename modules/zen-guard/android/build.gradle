@@ -27,6 +27,11 @@ android {
   }
 }
 
+// Unit tests always execute in a fresh checkout. A cached result could hide an undeclared input.
+tasks.withType(Test).configureEach {
+  outputs.cacheIf { false }
+}
+
 repositories {
   exclusiveContent {
     forRepository {

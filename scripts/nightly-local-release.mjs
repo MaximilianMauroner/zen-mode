@@ -75,12 +75,7 @@ function checkResources() {
 
 function assertProfiles(sourceRoot) {
   const config = JSON.parse(readFileSync(join(sourceRoot, 'eas.json'), 'utf8'));
-  for (const name of ['nightly', 'nightly-apk']) {
-    if (!config.build?.[name] || config.build[name].autoIncrement !== false) {
-      throw new Error(`${name} must explicitly disable autoIncrement`);
-    }
-  }
-
+  if (config.build?.nightly?.autoIncrement !== false) throw new Error('nightly must explicitly disable autoIncrement');
 }
 
 async function buildRelease() {
@@ -140,19 +135,16 @@ async function buildRelease() {
     const logs = join(homedir(), '.local/state/lab4code-releases/logs', app, reservation.id);
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     chmodSync(logs, 0o700);
-    const apk = join(output, `${app}-${reservation.version}.apk`);
     const aab = join(output, `${app}-${reservation.version}.aab`);
-    stage = 'apk-build';
-    await runEas(['build', '--platform', 'android', '--profile', 'nightly-apk', '--local', '--non-interactive', '--freeze-credentials', '--output', apk], sourceRoot, join(logs, 'apk-build.log'));
     stage = 'aab-build';
     checkResources();
     await runEas(['build', '--platform', 'android', '--profile', 'nightly', '--local', '--non-interactive', '--freeze-credentials', '--output', aab], sourceRoot, join(logs, 'aab-build.log'));
     stage = 'artifact-verify';
     const stamped = JSON.parse(readFileSync(join(sourceRoot, 'app.json'), 'utf8')).expo;
-    verifyReleaseArtifacts(apk, aab, { package: stamped.android.package, version: reservation.version, versionCode: reservation.versionCode }, app, localChildEnvironment(process.env, 'checks'));
+    verifyReleaseArtifacts(aab, { package: stamped.android.package, version: reservation.version, versionCode: reservation.versionCode }, app, localChildEnvironment(process.env, 'checks'));
     const verified = join(output, 'verified');
     mkdirSync(verified);
-    for (const artifact of [apk, aab]) copyFileSync(artifact, join(verified, artifact === apk ? `${app}.apk` : `${app}.aab`));
+    copyFileSync(aab, join(verified, `${app}.aab`));
     assertNotCancelled();
     stage = 'play-upload';
     run(process.execPath, [join(root, 'scripts/upload-play-internal.mjs'), aab, reservation.version, String(reservation.versionCode)], root, false, undefined, 'upload');

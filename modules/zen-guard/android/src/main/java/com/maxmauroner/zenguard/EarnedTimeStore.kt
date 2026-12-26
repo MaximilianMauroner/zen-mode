@@ -14,6 +14,9 @@ internal fun habitCycleEntry(start: String, habitOf: (String) -> String?): Strin
   return next
 }
 
+internal fun Map<String, EarnRule>.suspendedByCycle(name: String): Boolean =
+  habitCycleEntry(name) { this[it]?.habitPackage } == name
+
 /**
  * Apps that stay closed until the user earns time in a habit app, for example
  * 30 minutes in a reading app for 5 minutes of a social app.
@@ -44,7 +47,7 @@ internal class EarnedTimeStore(context: Context) {
   /** Leave circular rules editable but suspend the mutually dependent members until repaired. */
   fun applicableRules(): Map<String, EarnRule> {
     val rules = enforcedRules()
-    return rules.filterKeys { name -> habitCycleEntry(name) { rules[it]?.habitPackage } != name }
+    return rules.filterKeys { name -> !rules.suspendedByCycle(name) }
   }
 
   /** Saving over an existing rule keeps the time already earned. */

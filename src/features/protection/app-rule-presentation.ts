@@ -1,4 +1,4 @@
-import type { InstalledApp } from '../../../modules/zen-guard/src/ZenGuardModule';
+import type { EarnRule, InstalledApp } from '../../../modules/zen-guard/src/ZenGuardModule';
 import type { AppRule } from './lock-policy';
 
 export type ConfiguredAppAvailability = 'installed' | 'absent' | 'unknown';
@@ -52,4 +52,18 @@ export function getAppRuleChangeAction(label: string, stored: readonly AppRule[]
   const nextRule = describeRule(proposed);
   if (stored.length === 0) return `set ${label}'s rule to ${nextRule}`;
   return `replace ${label}'s existing rules (${stored.map(describeRule).join('; ')}) with ${nextRule}`;
+}
+
+export function getEarnPresentation(rule: EarnRule) {
+  if (rule.suspendedByCycle) {
+    return {
+      pill: 'Paused',
+      summary: 'Earned time is paused because these apps depend on each other in a circle. Choose a different habit app to resume.',
+    };
+  }
+  const banked = Math.floor(rule.balanceMs / 60_000);
+  return {
+    pill: rule.balanceMs <= 0 ? 'Closed' : 'Earn',
+    summary: `${rule.habitMinutes}m in ${rule.habitLabel} earns ${rule.rewardMinutes}m · ${banked}m left`,
+  };
 }

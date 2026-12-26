@@ -166,11 +166,13 @@ class AppRuleTimerServiceTest {
     earned.setRule(APP, EarnRule(OTHER_APP, 5, 1))
     earned.setRule(OTHER_APP, EarnRule(APP, 5, 1))
     for (name in listOf(APP, OTHER_APP)) {
+      assertTrue(earned.rulesOrThrow().suspendedByCycle(name))
       showAppWindows(name)
       windowEvent(name)
       assertNull(overlay().requestedPackage())
     }
     earned.removeRule(OTHER_APP)
+    assertFalse(earned.rulesOrThrow().suspendedByCycle(APP))
     openApp(APP)
     assertEquals(AppRuleOverlayMode.EARN, overlay().mode)
   }

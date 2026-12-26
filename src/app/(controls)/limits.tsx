@@ -25,7 +25,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 import { colors } from '@/theme/colors';
-import { getAppRuleChangeAction, getConfiguredAppPresentation } from '@/features/protection/app-rule-presentation';
+import { getAppRuleChangeAction, getConfiguredAppPresentation, getEarnPresentation } from '@/features/protection/app-rule-presentation';
 import { DEFAULT_TIMED_VISIT, getAppLimitsPlatformState } from '@/features/protection/app-limits-state';
 import { actionFailure, IDLE_ACTION, readValue, RUNNING_ACTION, type ActionState, type ReadState } from '@/features/protection/control-state';
 import type { ReadResult } from '@/features/protection/protection-reads';
@@ -468,13 +468,10 @@ function GuardedRow({ entry, disabled, onEdit }: { entry: GuardedEntry; disabled
     }
   }
   if (entry.earn) {
-    const banked = Math.floor(entry.earn.balanceMs / 60_000);
-    summaries.push(`${entry.earn.habitMinutes}m in ${entry.earn.habitLabel} earns ${entry.earn.rewardMinutes}m · ${banked}m left`);
-    pill = MODE_LABEL.earn;
-    if (entry.earn.balanceMs <= 0) {
-      pill = 'Closed';
-      spentTone = 'danger';
-    }
+    const earned = getEarnPresentation(entry.earn);
+    summaries.push(earned.summary);
+    if (pill !== 'Spent') pill = earned.pill;
+    if (earned.pill !== 'Earn') spentTone = 'danger';
   }
 
   return (

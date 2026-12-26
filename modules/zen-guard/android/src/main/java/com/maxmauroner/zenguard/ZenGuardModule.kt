@@ -247,7 +247,8 @@ class ZenGuardModule : Module() {
           )
         }.sortedBy { (it["label"] as String).lowercase() }
         val earnStore = EarnedTimeStore(context)
-        val earn = earnStore.rulesOrThrow().map { (packageName, rule) ->
+        val savedEarn = earnStore.rulesOrThrow()
+        val earn = savedEarn.map { (packageName, rule) ->
           mapOf(
             "packageName" to packageName,
             "label" to labelFor(context.packageManager, packageName),
@@ -255,6 +256,7 @@ class ZenGuardModule : Module() {
             "habitLabel" to labelFor(context.packageManager, rule.habitPackage),
             "habitMinutes" to rule.habitMinutes,
             "rewardMinutes" to rule.rewardMinutes,
+            "suspendedByCycle" to savedEarn.suspendedByCycle(packageName),
             "balanceMs" to earnStore.balanceMs(packageName).toDouble(),
           )
         }.sortedBy { (it["label"] as String).lowercase() }

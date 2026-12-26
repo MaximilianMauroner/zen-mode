@@ -84,3 +84,16 @@ internal fun HomeFeedRuntimeState.normalizedAt(nowElapsedMs: Long): HomeFeedRunt
     capturedAtElapsedMs = safeCapturedAt,
   )
 }
+
+/** Owners publish this state immediately, so reconnects reuse the first recovery deadline. */
+internal fun HomeFeedStatus.forServiceRestore(now: Long, breakMs: Long): HomeFeedRuntimeState {
+  val recovering = storageState == HomeFeedStorageState.AVAILABLE && lockoutState == HomeFeedLockoutState.UNKNOWN
+  return HomeFeedRuntimeState(
+    usedMs = usedMs,
+    blockedUntilElapsedMs = if (recovering) saturatingTimestampAdd(now, breakMs) else blockedUntilElapsedMs,
+    usageState = if (recovering) HomeFeedUsageState.PAUSED else usageState,
+    lockoutState = if (recovering) HomeFeedLockoutState.ACTIVE else lockoutState,
+    storageState = storageState,
+    capturedAtElapsedMs = now,
+  )
+}

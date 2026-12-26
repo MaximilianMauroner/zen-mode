@@ -39,16 +39,7 @@ internal class InstagramOwner(
     this.homeFeedStatusStore = homeFeedStatusStore
     val storedInstagram = homeFeedStatusStore.instagram(nowElapsedMs)
     storageAvailable = storedInstagram.storageState == HomeFeedStorageState.AVAILABLE
-    policy.restore(
-      HomeFeedRuntimeState(
-        usedMs = storedInstagram.usedMs,
-        blockedUntilElapsedMs = storedInstagram.blockedUntilElapsedMs,
-        usageState = storedInstagram.usageState,
-        lockoutState = storedInstagram.lockoutState,
-        storageState = storedInstagram.storageState,
-        capturedAtElapsedMs = nowElapsedMs,
-      ),
-    )
+    policy.restore(storedInstagram.forServiceRestore(nowElapsedMs, preferences.instagramSettings().homeLockoutMs))
   }
 
   fun start() {

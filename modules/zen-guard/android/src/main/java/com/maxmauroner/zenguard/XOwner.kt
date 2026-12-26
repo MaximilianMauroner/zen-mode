@@ -45,16 +45,7 @@ internal class XOwner(
     lastPublishedRuntime = null
     val storedX = homeFeedStatusStore.x(nowElapsedMs)
     storageAvailable = storedX.storageState == HomeFeedStorageState.AVAILABLE
-    policy.restore(
-      HomeFeedRuntimeState(
-        usedMs = storedX.usedMs,
-        blockedUntilElapsedMs = storedX.blockedUntilElapsedMs,
-        usageState = storedX.usageState,
-        lockoutState = storedX.lockoutState,
-        storageState = storedX.storageState,
-        capturedAtElapsedMs = nowElapsedMs,
-      ),
-    )
+    policy.restore(storedX.forServiceRestore(nowElapsedMs, readSettings().homeLockoutMs))
     if (storageAvailable) publishHomeStatus()
   }
 

@@ -73,6 +73,24 @@ class YouTubeHomeServiceTest {
     assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
   }
 
+  @Test fun `Home left still while the rules load gets its deadline without another event`() {
+    controller.destroy()
+    val load = DelayedRuleLoad(context)
+    try {
+      controller = Robolectric.buildService(ZenGuardAccessibilityService::class.java).create()
+      connect()
+      val tree = homeTree()
+      enter(tree)
+      load.finish()
+      advance(9_999)
+      assertNoClick(tree)
+      advance(1)
+      assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
+    } finally {
+      load.close()
+    }
+  }
+
   @Test fun `remaining time uses the Home deadline and disappears at expiry`() {
     preferences.showRemainingTime = true
     val tree = homeTree()

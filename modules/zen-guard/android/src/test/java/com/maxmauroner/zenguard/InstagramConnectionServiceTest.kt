@@ -275,8 +275,11 @@ class InstagramConnectionServiceTest {
     assertTrue(deadline.isPending)
     advance(Duration.ofSeconds(10))
 
-    // Reconnecting checks the app in front. Another app is there, so only the old deadline is left.
-    showRoot(node(SETTINGS, "list"))
+    // Reconnecting checks the app in front. Android reports no window yet, so only the old deadline is left.
+    shadowOf(controller.get()).apply {
+      setRootInActiveWindow(null)
+      setWindows(emptyList())
+    }
     reconnect()
     showRoot(node(INSTAGRAM, "clips_viewer_view_pager"))
 

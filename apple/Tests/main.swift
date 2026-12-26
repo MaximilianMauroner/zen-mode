@@ -15,3 +15,31 @@ for item in cases {
     precondition(visit.resting(at: now) == item.resting)
 }
 print("Passed \(cases.count) visit scenarios")
+
+#if PLAN_TESTS
+// Screen Time tokens are opaque on device. The policy only needs equality and Codable.
+typealias ApplicationToken = UUID
+let key = UUID()
+let now = Date()
+var previous = Plan(rules: [Rule(id: UUID(), token: UUID(), cap: 30, maximum: 5, rest: 5)], credential: key)
+var safariOnly = previous
+safariOnly.rules = []
+safariOnly.hideShorts = true
+var verified = false
+try previous.authorizeEdit(to: safariOnly, changingLock: false, now: now) {
+    precondition($0 == key)
+    verified = true
+}
+precondition(verified)
+let reloaded = try JSONDecoder().decode(Plan.self, from: JSONEncoder().encode(safariOnly))
+precondition(reloaded.hideShorts && !reloaded.needsDailyMonitor && reloaded.rules.isEmpty)
+do {
+    try previous.authorizeEdit(to: safariOnly, changingLock: false, now: now) { _ in throw LockError.passcode }
+    fatalError("Incorrect passcode allowed removal")
+} catch LockError.passcode {}
+previous.lockedUntil = now.addingTimeInterval(60)
+do {
+    try previous.authorizeEdit(to: safariOnly, changingLock: false, now: now) { _ in fatalError() }
+    fatalError("Time lock allowed removal")
+} catch LockError.wait(_) {}
+#endif

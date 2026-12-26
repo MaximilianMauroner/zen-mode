@@ -55,14 +55,3 @@ struct Credential: Codable {
 
     static func remove(_ id: UUID) { SecItemDelete(query(id) as CFDictionary) }
 }
-
-enum LockError: LocalizedError {
-    case wait(Date), passcode, mismatch
-    var errorDescription: String? {
-        switch self {
-        case .wait(let date): "Settings are locked until " + date.formatted()
-        case .passcode: "Incorrect passcode."
-        case .mismatch: "Enter the same passcode twice, using at least six characters."
-        }
-    }
-}

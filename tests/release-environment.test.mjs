@@ -56,6 +56,12 @@ test('preflight rejects missing EAS and SDK verification tools', () => fixture((
   assert.throws(() => preflightRelease(root, env), /build-tools are missing/);
 }));
 
+test('preflight rejects a missing jar tool before a build', () => fixture(({ root, env }) => {
+  writeFileSync(join(root, 'eas'), '#!/bin/sh\necho eas-cli/20.5.1 test\n', { mode: 0o700 });
+  writeFileSync(join(root, 'java'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  assert.throws(() => preflightRelease(root, { ...env, PATH: root, EAS_BIN: join(root, 'eas') }, '>= 20.5.1'), /jar is unavailable/);
+}));
+
 test('preflight checks the selected CLI against the release source before reserving a version', () => fixture(({ root, env }) => {
   const eas = join(root, 'eas');
   const java = join(root, 'java');

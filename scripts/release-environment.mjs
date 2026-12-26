@@ -58,7 +58,7 @@ export function preflightRelease(root, env = process.env, cliVersion) {
   const constraint = cliVersion ?? JSON.parse(readFileSync(join(root, 'eas.json'), 'utf8')).cli.version;
   validateEasVersion(eas.stdout, constraint);
   for (const [program, args, name] of [
-    ['java', ['-version'], 'Java'],
+    ['java', ['-version'], 'Java'], ['jar', ['--version'], 'jar'],
     ['jarsigner', ['-help'], 'jarsigner'], ['keytool', ['-help'], 'keytool'],
   ]) {
     const result = spawnSync(program, args, { cwd: root, env: environment, stdio: 'ignore', timeout: 30000 });

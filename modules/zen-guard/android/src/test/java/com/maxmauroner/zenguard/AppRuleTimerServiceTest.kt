@@ -322,6 +322,66 @@ class AppRuleTimerServiceTest {
     assertEquals(1L, count(EnforcementReason.APP_LIMIT))
   }
 
+  @Test fun `split screen focus alone blocks a spent app and releases the other app`() {
+    advance(Duration.ofSeconds(6))
+    val limits = AppLimitStore(context)
+    limits.setLimit(APP, 1)
+    limits.addUsage(APP, 60_000L, wallNow())
+    limits.setLimit(OTHER_APP, 2)
+    val spent = node(APP)
+    val free = node(OTHER_APP)
+    val left = window(AccessibilityWindowInfo.TYPE_APPLICATION, spent)
+    val right = window(AccessibilityWindowInfo.TYPE_APPLICATION, free)
+    fun focus(root: AccessibilityNodeInfo) {
+      shadowOf(left).setActive(root === spent)
+      shadowOf(right).setActive(root === free)
+      shadowOf(controller.get()).apply {
+        setWindows(listOf(left, right))
+        setRootInActiveWindow(root)
+      }
+    }
+    focus(free)
+    windowEvent(OTHER_APP)
+    advance(Duration.ofSeconds(2))
+    focus(spent)
+    controller.get().onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+    assertEquals(APP, overlay().requestedPackage())
+    advance(Duration.ofSeconds(3))
+    focus(free)
+    controller.get().onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+    assertNull(overlay().requestedPackage())
+    assertEquals(2_000L, limits.usageToday(wallNow())[OTHER_APP])
+  }
+
+  @Test fun `daily cap covers the focused app with PiP above it`() = verifyPipCap(true)
+
+  @Test fun `daily cap covers the focused app with PiP below it`() = verifyPipCap(false)
+
+  private fun verifyPipCap(videoFirst: Boolean) {
+    advance(Duration.ofSeconds(6))
+    AppLimitStore(context).apply { setLimit(APP, 1); addUsage(APP, 60_000L, wallNow()) }
+    val root = node(APP)
+    val app = window(AccessibilityWindowInfo.TYPE_APPLICATION, root)
+    shadowOf(app).setActive(true)
+    val video = window(AccessibilityWindowInfo.TYPE_APPLICATION, node(OTHER_APP))
+    shadowOf(video).setPictureInPicture(true)
+    val apps = if (videoFirst) listOf(video, app) else listOf(app, video)
+    shadowOf(controller.get()).apply {
+      setRootInActiveWindow(root)
+      setWindows(apps)
+    }
+    windowEvent(APP)
+    assertEquals(APP, overlay().requestedPackage())
+    val card = node(context.packageName)
+    shadowOf(controller.get()).apply {
+      setRootInActiveWindow(card)
+      setWindows(listOf(window(AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY, card)) + apps)
+    }
+    advance(Duration.ofSeconds(16))
+    assertEquals(APP, overlay().requestedPackage())
+    assertTrue(overlay().isShowing())
+  }
+
   @Test fun `daily kids card survives window events and a tick`() {
     wholeApp().appRuleWallClock = { Instant.parse("2026-10-13T12:00:00Z").toEpochMilli() }
     ZenGuardPreferences(context).endScreen = EndScreen.KIDS
@@ -1393,6 +1453,64 @@ class AppRuleTimerServiceTest {
     advance(Duration.ofMillis(20L))
     assertEquals(AppRuleOverlayMode.COOLDOWN, overlay().mode)
     assertTrue(texts().contains("Available again in 1:00"))
+  }
+
+  @Test fun `interruption while Room retries resumes the enforced cap`() {
+    ReflectionHelpers.setField(controller.get(), "rulesReady", false)
+    verifyInterruptedBudget(false)
+  }
+
+  @Test fun `interruption with active PiP resumes the ordinary app underneath`() {
+    verifyInterruptedBudget(true)
+  }
+
+  private fun verifyInterruptedBudget(activePip: Boolean) {
+    advance(Duration.ofSeconds(6))
+    AppLimitStore(context).apply { setLimit(APP, 1); addUsage(APP, 58_000L, wallNow()) }
+    showAppWindows(APP)
+    windowEvent(APP)
+    if (activePip) {
+      val video = node(OTHER_APP)
+      val pip = window(AccessibilityWindowInfo.TYPE_APPLICATION, video)
+      shadowOf(pip).setPictureInPicture(true)
+      shadowOf(pip).setActive(true)
+      shadowOf(controller.get()).apply {
+        setRootInActiveWindow(video)
+        setWindows(listOf(pip, window(AccessibilityWindowInfo.TYPE_APPLICATION, node(APP))))
+      }
+    }
+    controller.get().onInterrupt()
+    advance(Duration.ofMillis(2100))
+    assertEquals(APP, overlay().requestedPackage())
+  }
+
+  @Test fun `interruption keeps the daily deadline without another event`() {
+    advance(Duration.ofSeconds(6))
+    val limits = AppLimitStore(context)
+    limits.setLimit(APP, 1)
+    limits.addUsage(APP, 52_000L, wallNow())
+    showAppWindows(APP)
+    windowEvent(APP)
+    advance(Duration.ofSeconds(2))
+    controller.get().onInterrupt()
+    advance(Duration.ofMillis(6100))
+    assertEquals(APP, overlay().requestedPackage())
+    assertEquals(60_000L, limits.usageToday(wallNow())[APP])
+  }
+
+  @Test fun `interruption recovery never bills the previous app in Settings`() {
+    advance(Duration.ofSeconds(6))
+    setAppRuleSafety(AppRuleSafety.fromPackages(context.packageName, setOf(SETTINGS)))
+    val limits = AppLimitStore(context)
+    limits.setLimit(APP, 1)
+    showAppWindows(APP)
+    windowEvent(APP)
+    advance(Duration.ofSeconds(2))
+    controller.get().onInterrupt()
+    showAppWindows(SETTINGS)
+    advance(Duration.ofSeconds(10))
+    assertEquals(2_000L, limits.usageToday(wallNow())[APP])
+    assertNull(overlay().requestedPackage())
   }
 
   @Test fun `a timed visit survives Settings and interruption then ends on time after an event-free return`() {

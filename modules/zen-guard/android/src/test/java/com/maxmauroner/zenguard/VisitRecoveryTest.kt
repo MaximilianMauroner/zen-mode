@@ -57,6 +57,32 @@ class VisitRecoveryTest {
     }
   }
 
+  @Test fun restUsesElapsedTimeAfterRestartDespiteClockCorrections() {
+    boot(7)
+    val wall = 1_800_000_000_000L
+    IntentAppStore(context).apply {
+      setIntent(app, 5, 5)
+      recordSessionEnd(app, wall)
+    }
+    val restored = IntentAppStore(context)
+    for (delta in listOf(-86_400_000L, 86_400_000L)) {
+      assertEquals(300_000L, restored.cooldownRemainingMs(app, wall + delta))
+    }
+    org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(5))
+    assertEquals(0L, restored.cooldownRemainingMs(app, wall - 86_400_000L))
+  }
+
+  @Test fun rebootBoundsRestWhenWallTimeMovesBackwards() {
+    boot(7)
+    val store = IntentAppStore(context)
+    store.setIntent(app, 5, 5)
+    store.recordSessionEnd(app, 90_000_000L)
+    boot(8)
+    assertEquals(300_000L, store.cooldownRemainingMs(app, 1_000L))
+    org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(5))
+    assertEquals(0L, store.cooldownRemainingMs(app, 301_000L))
+  }
+
   @Test fun activeVisitIgnoresWallClockChangesWithinOneBoot() {
     boot(7)
     IntentAppStore(context).apply {
@@ -78,8 +104,8 @@ class VisitRecoveryTest {
     store.restoreGrants(sessions, 2_000, 895_000)
     assertEquals(5_000L, sessions.remainingMs(app, 2_000))
     store.restoreGrants(IntentSessionTracker(), 40_000, 933_000)
-    assertEquals(27_000L, store.cooldownRemainingMs(app, 933_000))
+    assertEquals(27_000L, store.cooldownRemainingMs(app, 933_000, 40_000))
     assertNull(store.visitEnd(app, 933_000))
-    assertEquals(0L, store.cooldownRemainingMs(app, 1_000_000))
+    assertEquals(0L, store.cooldownRemainingMs(app, 1_000_000, 107_000))
   }
 }

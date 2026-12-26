@@ -600,8 +600,9 @@ internal class WholeAppOwner(
 
   private fun endSession(packageName: String): Boolean {
     val end = intentSessions.deadline(packageName) ?: return false
-    val lateness = (SystemClock.elapsedRealtime() - end).coerceAtLeast(0L)
-    intentStore.recordSessionEnd(packageName, appRuleWallClock() - lateness)
+    val now = SystemClock.elapsedRealtime()
+    val lateness = (now - end).coerceAtLeast(0L)
+    intentStore.recordSessionEnd(packageName, appRuleWallClock() - lateness, now - lateness)
     return intentSessions.end(packageName)
   }
 

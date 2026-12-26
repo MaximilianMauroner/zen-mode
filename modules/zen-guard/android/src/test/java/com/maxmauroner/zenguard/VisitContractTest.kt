@@ -25,8 +25,8 @@ class VisitContractTest {
       sessions.grant(app, minutes, 0)
       val active = sessions.isActive(app, now)
       assertEquals(item.getBoolean("active"), active)
-      if (!active) store.recordSessionEnd(app, requireNotNull(sessions.deadline(app)))
-      assertEquals(item.getBoolean("resting"), store.cooldownRemainingMs(app, now) > 0)
+      if (!active) store.recordSessionEnd(app, requireNotNull(sessions.deadline(app)), requireNotNull(sessions.deadline(app)))
+      assertEquals(item.getBoolean("resting"), store.cooldownRemainingMs(app, now, now) > 0)
     }
   }
 }

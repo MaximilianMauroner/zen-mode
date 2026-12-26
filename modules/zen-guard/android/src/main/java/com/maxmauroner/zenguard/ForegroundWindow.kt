@@ -12,15 +12,20 @@ internal fun AccessibilityService.interactiveAndUnlocked(): Boolean =
 internal fun AccessibilityWindowInfo.isOrdinaryApp(): Boolean =
   type == AccessibilityWindowInfo.TYPE_APPLICATION && (android.os.Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)
 
-internal fun List<AccessibilityWindowInfo>.foregroundWindow(): AccessibilityWindowInfo? {
+internal fun List<AccessibilityWindowInfo>.foregroundWindow(cardTarget: String? = null): AccessibilityWindowInfo? {
   val apps = filter { it.isOrdinaryApp() }
   val focused = apps.singleOrNull { it.isFocused }
   if (any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD && it.isActive }) {
     return focused ?: apps.singleOrNull()
   }
-  // A card can own focus and leave several ordinary apps underneath it in Z order.
-  val underCard = any { it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
-  return focused ?: apps.singleOrNull { it.isActive } ?: if (underCard) apps.firstOrNull() else apps.singleOrNull()
+  focused?.let { return it }
+  apps.singleOrNull { it.isActive }?.let { return it }
+  if (none { it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }) return apps.singleOrNull()
+  // The card can take focus from both panes. Z order alone cannot identify its target.
+  if (cardTarget != null) {
+    apps.firstOrNull { it.root?.packageName?.toString() == cardTarget }?.let { return it }
+  }
+  return apps.firstOrNull()
 }
 
 internal fun AccessibilityService.focusedApplication(): AccessibilityNodeInfo? {

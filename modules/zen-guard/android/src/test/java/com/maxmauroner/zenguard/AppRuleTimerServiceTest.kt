@@ -322,6 +322,41 @@ class AppRuleTimerServiceTest {
     assertEquals(1L, count(EnforcementReason.APP_LIMIT))
   }
 
+  private fun showSplitCard(vararg panes: String) {
+    val card = node(context.packageName)
+    val cover = window(AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY, card)
+    shadowOf(cover).setActive(true)
+    shadowOf(controller.get()).apply {
+      setRootInActiveWindow(card)
+      setWindows(listOf(cover) + panes.map { window(AccessibilityWindowInfo.TYPE_APPLICATION, node(it)) })
+    }
+  }
+
+  @Test fun `split card stays over the first pane until it closes`() = verifySplitCard(APP, OTHER_APP)
+
+  @Test fun `split card stays over the second pane until it closes`() = verifySplitCard(OTHER_APP, APP)
+
+  private fun verifySplitCard(first: String, second: String) {
+    advance(Duration.ofSeconds(6))
+    AppLimitStore(context).apply { setLimit(APP, 1); addUsage(APP, 60_000L, wallNow()) }
+    openApp(APP)
+    showSplitCard(first, second)
+    advance(Duration.ofMillis(2_100))
+    assertEquals(APP, overlay().requestedPackage())
+    showSplitCard(OTHER_APP)
+    advance(Duration.ofMillis(1_100))
+    assertNull(overlay().requestedPackage())
+  }
+
+  @Test fun `split card starts a visit in the second pane`() {
+    IntentAppStore(context).setIntent(APP, 1, 0)
+    openApp(APP)
+    showSplitCard(OTHER_APP, APP)
+    views().filterIsInstance<Button>().single { it.text.startsWith("1 min · until ") }.performClick()
+    assertNull(overlay().requestedPackage())
+    assertEquals(60_000L, wholeApp().privateField<IntentSessionTracker>("intentSessions").remainingMs(APP, SystemClock.elapsedRealtime()))
+  }
+
   @Test fun `split screen focus alone blocks a spent app and releases the other app`() {
     advance(Duration.ofSeconds(6))
     val limits = AppLimitStore(context)

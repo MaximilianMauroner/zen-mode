@@ -1,7 +1,9 @@
 package com.maxmauroner.zenguard
 
 import android.provider.Settings
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -14,6 +16,38 @@ class VisitRecoveryTest {
   private val app = "guarded"
   private val context get() = RuntimeEnvironment.getApplication()
   private fun boot(count: Int) = Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, count)
+
+  @Before @After fun forgetLoadedRules() {
+    for (name in listOf("database", "snapshot")) {
+      AppPolicies::class.java.getDeclaredField(name).apply { isAccessible = true }.set(AppPolicies, null)
+    }
+  }
+
+  @Test fun savingAnUnchangedVisitKeepsItsGrantLiveAndAfterRestart() {
+    val name = "unchanged.app"
+    val store = IntentAppStore(context)
+    val sessions = IntentSessionTracker()
+    val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    fun save(revision: Int) = worker.submit {
+      AppPolicies.replace(context, """[{"packageName":"$name","revision":$revision,"rule":{"mode":"visit","sessionMinutes":5,"cooldownMinutes":60,"dailyMinutes":null}}]""")
+    }.get()
+    try {
+      save(0)
+      boot(7)
+      assertTrue(store.saveGrant(name, 300_000, 700_000, false))
+      sessions.grantUntil(name, 300_000)
+      save(AppPolicies.revision(name))
+
+      assertEquals(300_000L, sessions.deadline(name))
+      val restored = IntentSessionTracker()
+      store.restoreGrants(restored, 290_000, 690_000)
+      assertEquals(10_000L, restored.remainingMs(name, 290_000))
+      store.restoreGrants(IntentSessionTracker(), 310_000, 710_000)
+      assertEquals(3_590_000L, store.cooldownRemainingMs(name, 710_000))
+    } finally {
+      worker.shutdownNow()
+    }
+  }
 
   @Test fun crossingMidnightInBothDirectionsPreservesBothDays() {
     val store = AppLimitStore(context)

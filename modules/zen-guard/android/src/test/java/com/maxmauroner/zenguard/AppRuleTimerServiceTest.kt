@@ -704,6 +704,20 @@ class AppRuleTimerServiceTest {
     assertTrue(texts().any { it.startsWith("1 min · until") })
   }
 
+  @Test fun `saving an unchanged visit still ends it on time and starts its rest`() {
+    startTimedVisit()
+    try {
+      advance(Duration.ofSeconds(50))
+      saveVisitRule(sessionMinutes = 1, cooldownMinutes = 1)
+      advance(Duration.ofSeconds(11))
+      windowEvent(APP)
+      assertEquals(APP, overlay().requestedPackage())
+      assertEquals(AppRuleOverlayMode.COOLDOWN, overlay().mode)
+    } finally {
+      forgetLoadedRules()
+    }
+  }
+
   @Test fun `remaining time is optional and follows the active app and protection state`() {
     val preferences = ZenGuardPreferences(context)
     assertFalse(preferences.showRemainingTime)
@@ -1929,6 +1943,25 @@ class AppRuleTimerServiceTest {
     advance(Duration.ofMillis(50))
     assertNull(overlay().requestedPackage())
     assertTrue(siteButton(R.string.zen_guard_leave_x)?.isAttachedToWindow == true)
+  }
+
+  /** Saves through the same path as the Limits editor. Room refuses the main thread. */
+  private fun saveVisitRule(sessionMinutes: Int, cooldownMinutes: Int) {
+    val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    try {
+      worker.submit {
+        AppPolicies.load(context)
+        AppPolicies.replace(context, """[{"packageName":"$APP","revision":${AppPolicies.revision(APP)},"rule":{"mode":"visit","sessionMinutes":$sessionMinutes,"cooldownMinutes":$cooldownMinutes,"dailyMinutes":null}}]""")
+      }.get()
+    } finally {
+      worker.shutdownNow()
+    }
+  }
+
+  private fun forgetLoadedRules() {
+    for (name in listOf("database", "snapshot")) {
+      AppPolicies::class.java.getDeclaredField(name).apply { isAccessible = true }.set(AppPolicies, null)
+    }
   }
 
   private fun startTimedVisit() {

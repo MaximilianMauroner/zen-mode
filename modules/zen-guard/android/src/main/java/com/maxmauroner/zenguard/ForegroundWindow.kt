@@ -15,7 +15,9 @@ internal fun List<AccessibilityWindowInfo>.foregroundWindow(): AccessibilityWind
   if (any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD && it.isActive }) {
     return focused ?: apps.singleOrNull()
   }
-  return focused ?: apps.singleOrNull { it.isActive } ?: apps.singleOrNull()
+  // A card can own focus and leave several ordinary apps underneath it in Z order.
+  val underCard = any { it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+  return focused ?: apps.singleOrNull { it.isActive } ?: if (underCard) apps.firstOrNull() else apps.singleOrNull()
 }
 
 internal fun AccessibilityService.focusedApplication(): AccessibilityNodeInfo? {

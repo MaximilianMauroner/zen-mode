@@ -44,12 +44,13 @@ class RuleRemovalTest {
       worker.submit {
         AppPolicies.replace(context, """[{"packageName":"gone","revision":1,"rule":null}]""")
       }.get()
-      assertFalse(prefs("intent_apps").contains("visit_gone"))
+      val retained = mutableListOf<String>()
+      if (prefs("intent_apps").contains("visit_gone")) retained.add("visit deadline")
       assertTrue(prefs("intent_apps").contains("visit_keep"))
       for ((file, key) in listOf("rolling_limits" to "usage", "intent_apps" to "last_ends",
           "app_limits" to "usage", "app_limits" to "previous_usage", "earned_time" to "balances")) {
         val entries = JSONObject(prefs(file).getString(key, null)!!)
-        assertFalse(key, entries.has("gone"))
+        if (entries.has("gone")) retained.add("$file.$key")
         assertTrue(key, entries.has("keep"))
       }
       close()
@@ -57,7 +58,9 @@ class RuleRemovalTest {
         AppPolicies.replace(context, """[{"packageName":"gone","revision":2,
           "rule":{"mode":"rolling","allowanceMinutes":1,"windowMinutes":15}}]""")
       }.get()
-      assertEquals(0L, RollingLimitStore(context).usedMs("gone", now))
+      val reused = RollingLimitStore(context).usedMs("gone", now)
+      if (reused != 0L) retained.add("reused $reused ms")
+      assertEquals(emptyList<String>(), retained)
       assertEquals(60_000L, RollingLimitStore(context).usedMs("keep", now))
     } finally {
       close()

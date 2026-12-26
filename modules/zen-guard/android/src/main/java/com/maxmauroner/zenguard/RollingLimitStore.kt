@@ -106,6 +106,10 @@ internal class RollingLimitStore(context: Context) {
     preferences.edit().putString(KEY_USAGE, usage.toString()).apply()
   }
 
+  fun clearUsage(names: Set<String>) {
+    storedUsage.removePackages(names)
+  }
+
   companion object {
     const val MAX_ALLOWANCE_MINUTES = 480
     const val MIN_WINDOW_MINUTES = 15

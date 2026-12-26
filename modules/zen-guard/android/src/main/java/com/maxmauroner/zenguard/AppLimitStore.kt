@@ -123,6 +123,11 @@ internal class AppLimitStore(context: Context) {
     return calendar.get(Calendar.YEAR) * 1000 + calendar.get(Calendar.DAY_OF_YEAR)
   }
 
+  fun clearUsage(names: Set<String>) {
+    storedUsage.removePackages(names)
+    StoredJsonObject(preferences, KEY_PREVIOUS_USAGE, "previous daily usage").removePackages(names)
+  }
+
   companion object {
     private const val FILE_NAME = "zen_guard_app_limits"
     private const val KEY_LIMITS = "limits"

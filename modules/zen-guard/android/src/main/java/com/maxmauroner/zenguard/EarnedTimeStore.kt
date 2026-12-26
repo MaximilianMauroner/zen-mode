@@ -89,6 +89,10 @@ internal class EarnedTimeStore(context: Context) {
     preferences.edit().putString(key, value.toString()).apply()
   }
 
+  fun clearUsage(names: Set<String>) {
+    storedBalances.removePackages(names)
+  }
+
   companion object {
     const val MAX_MINUTES = 480
     private const val FILE_NAME = "zen_guard_earned_time"

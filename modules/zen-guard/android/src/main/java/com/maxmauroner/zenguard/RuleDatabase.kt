@@ -107,6 +107,8 @@ internal object AppPolicies {
       AppPolicy(name, 1, daily[name], visits[name], rolling[name], earn[name])
     }
     publish(context, dao(context).importLegacy(rows))
+    // Replay removals if the process died between committing Room and flushing preferences.
+    clearRemovedUsage(context, checkNotNull(snapshot).values)
   }
 
   private fun publish(context: Context, rows: List<AppPolicy>) {
@@ -152,6 +154,17 @@ internal object AppPolicies {
       RuleBackup(context).save(checkNotNull(snapshot).values.toList())
       throw failure
     }
+    clearRemovedUsage(context, rows)
+  }
+
+  private fun clearRemovedUsage(context: Context, rows: Collection<AppPolicy>) {
+    val removed = rows.filter { it.daily == null && it.visit == null && it.rolling == null && it.earn == null }
+      .mapTo(mutableSetOf()) { it.packageName }
+    if (removed.isEmpty()) return
+    AppLimitStore(context).clearUsage(removed)
+    RollingLimitStore(context).clearUsage(removed)
+    IntentAppStore(context).clearUsage(removed)
+    EarnedTimeStore(context).clearUsage(removed)
   }
 
   fun <T : Any> effective(

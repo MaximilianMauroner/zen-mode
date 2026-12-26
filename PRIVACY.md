@@ -123,11 +123,10 @@ storage, or uninstalls the app. More specific behavior is:
   The two most recent daily usage records let the app restore a local day's
   total if a time zone change moves the clock back across midnight.
 - rolling usage slices are pruned as they leave the configured rolling window
-  and are capped by the app. Inactive rules can retain their last slices,
-  balances and visit end times until overwritten or app data is cleared.
-  A removal record prevents reactivating a previous rule on upgrade.
-- removing a daily-limit rule does not currently remove that app's saved usage
-  field, although it no longer enforces without a rule;
+  and are capped by the app.
+- removing all rules for an app clears its saved daily totals, rolling usage,
+  earned-time balance, visit deadline and rest time. A removal record prevents
+  older rules from being reactivated on upgrade.
 - detection summaries and other settings remain until overwritten, app storage
   is cleared, or the app is uninstalled; and
 - diagnostic recordings remain until the user deletes them, starts a new

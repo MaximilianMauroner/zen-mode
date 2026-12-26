@@ -124,6 +124,13 @@ internal class IntentAppStore(private val context: Context) {
     return cooldownMs - age.coerceIn(0L, cooldownMs)
   }
 
+  fun clearUsage(names: Set<String>) {
+    storedLastEnds.removePackages(names)
+    val edit = preferences.edit()
+    names.forEach { edit.remove("visit_$it") }
+    edit.apply()
+  }
+
   companion object {
     const val MAX_SESSION_MINUTES = 60
     const val MAX_COOLDOWN_MINUTES = 180

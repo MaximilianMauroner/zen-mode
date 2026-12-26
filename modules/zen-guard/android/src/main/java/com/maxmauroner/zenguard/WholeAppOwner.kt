@@ -355,7 +355,7 @@ internal class WholeAppOwner(
   }
 
   private fun foregroundAppPackage(): String? =
-    service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root?.packageName?.toString()
+    service.windows.foregroundWindow()?.root?.packageName?.toString()
       ?: service.rootInActiveWindow?.packageName?.toString()?.takeIf { it != service.packageName }
 
   private fun pauseAppRuleUsage() {
@@ -384,7 +384,7 @@ internal class WholeAppOwner(
     if (!canEnforce()) return false
     if (!isScreenInteractive) return false
     if (appRuleOverlay.requestedPackage() == null) return true
-    val root = service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root
+    val root = service.windows.foregroundWindow()?.root
       ?.takeIf { it.packageName?.toString() == packageName } ?: return false
     onRelease(packageName, root)
     closeAppRuleOverlay()
@@ -494,7 +494,7 @@ internal class WholeAppOwner(
     if (watchOneVideo && !YouTubeNotificationAccess.isGranted(service)) return
     if (appRuleOverlay.requestedPackage() != packageName || appRuleOverlay.mode != AppRuleOverlayMode.ASK) return
     val windows = service.windows
-    val appWindow = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+    val appWindow = windows.foregroundWindow()
     if (appWindow == null) {
       if (currentForegroundPackage != packageName || !taskbarOccludesApp(windows)) return
     } else if (appWindow.root?.packageName?.toString() != packageName) {
@@ -547,7 +547,7 @@ internal class WholeAppOwner(
   private fun confirmTaskbarVisitForeground() {
     val pending = taskbarVisitAwaitingForeground ?: return
     if (!isScreenInteractive) return
-    val foreground = service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+    val foreground = service.windows.foregroundWindow()
       ?.root?.packageName?.toString() ?: return
     taskbarVisitAwaitingForeground = null
     if (foreground != pending) return

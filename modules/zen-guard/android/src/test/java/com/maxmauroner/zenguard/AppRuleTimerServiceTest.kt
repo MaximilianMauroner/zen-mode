@@ -256,6 +256,34 @@ class AppRuleTimerServiceTest {
     assertEquals(1L, count(EnforcementReason.APP_LIMIT))
   }
 
+  @Test fun `daily cap covers the focused app with PiP above it`() = verifyPipCap(true)
+
+  @Test fun `daily cap covers the focused app with PiP below it`() = verifyPipCap(false)
+
+  private fun verifyPipCap(videoFirst: Boolean) {
+    advance(Duration.ofSeconds(6))
+    AppLimitStore(context).apply { setLimit(APP, 1); addUsage(APP, 60_000L, wallNow()) }
+    val root = node(APP)
+    val app = window(AccessibilityWindowInfo.TYPE_APPLICATION, root)
+    val video = window(AccessibilityWindowInfo.TYPE_APPLICATION, node(OTHER_APP))
+    shadowOf(video).setPictureInPicture(true)
+    val apps = if (videoFirst) listOf(video, app) else listOf(app, video)
+    shadowOf(controller.get()).apply {
+      setRootInActiveWindow(root)
+      setWindows(apps)
+    }
+    windowEvent(APP)
+    assertEquals(APP, overlay().requestedPackage())
+    val card = node(context.packageName)
+    shadowOf(controller.get()).apply {
+      setRootInActiveWindow(card)
+      setWindows(listOf(window(AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY, card)) + apps)
+    }
+    advance(Duration.ofSeconds(16))
+    assertEquals(APP, overlay().requestedPackage())
+    assertTrue(overlay().isShowing())
+  }
+
   @Test fun `daily kids card survives window events and a tick`() {
     wholeApp().appRuleWallClock = { Instant.parse("2026-10-13T12:00:00Z").toEpochMilli() }
     ZenGuardPreferences(context).endScreen = EndScreen.KIDS

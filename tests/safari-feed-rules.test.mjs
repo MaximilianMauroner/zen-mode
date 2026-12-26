@@ -165,3 +165,22 @@ test('the rules follow YouTube SPA changes and restore the old display style', a
   stop();
   assert.equal(carousel.hasAttribute('style'), false);
 });
+
+test('Shorts stays hidden after an inline display change and restores the latest page style', async (t) => {
+  const window = loadPage(t, 'youtube-shorts', shortsUrl);
+  const { document } = window;
+  const carousel = document.querySelector('shorts-carousel');
+  t.after(installZenModeFeedRules(document, settings));
+  assert.equal(carousel.style.display, 'none');
+
+  carousel.style.setProperty('display', 'flex', 'important');
+  await window.happyDOM.waitUntilComplete();
+  assert.equal(carousel.style.display, 'none');
+  assert.equal(carousel.style.getPropertyPriority('display'), 'important');
+
+  window.history.pushState(null, '', '/watch?v=8yb5NYP5bf8');
+  window.dispatchEvent(new window.PopStateEvent('popstate'));
+  await window.happyDOM.waitUntilComplete();
+  assert.equal(carousel.style.display, 'flex');
+  assert.equal(carousel.style.getPropertyPriority('display'), 'important');
+});

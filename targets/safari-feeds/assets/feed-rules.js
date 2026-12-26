@@ -41,7 +41,8 @@ globalThis.installZenModeFeedRules = function (document, settings) {
       ? document.querySelectorAll(rule.selector)
       : [];
     const element = matches.length === 1 ? matches[0] : undefined;
-    if (element === hidden?.element) return;
+    if (element && element === hidden?.element && element.style.display === 'none'
+      && element.style.getPropertyPriority('display') === 'important') return;
 
     restore();
     if (!element) return;
@@ -63,7 +64,7 @@ globalThis.installZenModeFeedRules = function (document, settings) {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['aria-selected', 'class', 'id', 'role'],
+    attributeFilter: ['aria-selected', 'class', 'id', 'role', 'style'],
   });
   window.addEventListener('popstate', scheduleUpdate);
   update();

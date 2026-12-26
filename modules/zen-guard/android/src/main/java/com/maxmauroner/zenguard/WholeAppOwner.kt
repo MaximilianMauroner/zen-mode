@@ -28,7 +28,7 @@ internal class WholeAppOwner(
   private lateinit var rollingLimits: RollingLimitStore
   private lateinit var earnedTime: EarnedTimeStore
   private lateinit var appRuleSafety: AppRuleSafety
-  private val intentSessions = IntentSessionTracker()
+  private val intentSessions = IntentSessionTracker { name, revision -> intentStore.shortenedEnd(name, revision) }
   private lateinit var appRuleOverlay: AppRuleOverlay
   private val appCardRefresh by lazy { DeadlineTask(Handler(Looper.getMainLooper()), decide = ::refreshAppRuleOverlay) }
   private val visitDeadline by lazy {

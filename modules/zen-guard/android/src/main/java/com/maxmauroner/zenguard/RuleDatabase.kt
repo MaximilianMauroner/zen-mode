@@ -16,6 +16,18 @@ internal data class AppPolicy(
   @Embedded val rolling: RollingRule? = null,
   @Embedded val earn: EarnRule? = null,
 ) {
+  /**
+   * True when this visit rule only narrows [previous], by the same measure as the settings lock.
+   * A running visit then goes on under the new limit instead of being retired.
+   */
+  fun tightensVisitOf(previous: AppPolicy): Boolean {
+    val old = previous.visit ?: return false
+    val new = visit ?: return false
+    return rolling == previous.rolling && earn == previous.earn &&
+      new.sessionMinutes <= old.sessionMinutes && new.cooldownMinutes >= old.cooldownMinutes &&
+      (previous.daily == null || (daily != null && daily <= previous.daily))
+  }
+
   companion object {
     fun parse(command: JSONObject, safety: AppRuleSafety): AppPolicy {
       val name = command.getString("packageName")
@@ -135,7 +147,16 @@ internal object AppPolicies {
     val commands = JSONArray(json)
     val safety = AppRuleSafety.resolve(context)
     val rows = List(commands.length()) { AppPolicy.parse(commands.getJSONObject(it), safety) }
-    snapshot = dao(context).replace(rows).associateBy { it.packageName }
+    val before = snapshot.orEmpty()
+    val after = dao(context).replace(rows).associateBy { it.packageName }
+    // Carry running visits over before the service can see the new revisions.
+    val visits = IntentAppStore(context)
+    for ((name, policy) in after) {
+      val previous = before[name] ?: continue
+      if (policy.revision == previous.revision || !policy.tightensVisitOf(previous)) continue
+      visits.shortenGrant(name, previous.revision, policy.revision, requireNotNull(policy.visit).sessionMinutes)
+    }
+    snapshot = after
   }
 
   fun <T : Any> effective(legacy: Map<String, T>, select: (AppPolicy) -> T?): Map<String, T> {

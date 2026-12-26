@@ -103,6 +103,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   override fun onServiceConnected() {
     super.onServiceConnected()
     AccessibilityAccess.connected(this)
+    heartbeatHandler.removeCallbacks(resumeAfterInterrupt)
     heartbeatHandler.removeCallbacks(heartbeat)
     heartbeatHandler.postDelayed(heartbeat, AccessibilityAccess.HEARTBEAT_INTERVAL_MS)
     runCatching { Diagnostics.service(this, true, "connected") }
@@ -205,6 +206,9 @@ class ZenGuardAccessibilityService : AccessibilityService() {
       if (instagram.isBlocking) instagram.observe(event)
       return
     }
+    if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && eventPackage != packageName) {
+      heartbeatHandler.removeCallbacks(resumeAfterInterrupt)
+    }
     val appRuleEnforced = wholeApp.trackForegroundApp(event)
     if (rootInActiveWindow?.packageName?.toString() != YOUTUBE_PACKAGE ||
       (eventPackage != YOUTUBE_PACKAGE && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
@@ -259,6 +263,22 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     }
   }
 
+  private val resumeAfterInterrupt = object : Runnable {
+    override fun run() {
+      if (!rulesReady || !hasActiveProtection() || !interactiveAndUnlocked()) return
+      if (wholeApp.hasRequestedCard || x.isBlocking || instagram.isBlocking) return
+      val name = focusedApplication()?.packageName?.toString()
+      if (name == null || name == packageName) {
+        // The interrupted overlay may still own focus until Android removes it.
+        heartbeatHandler.postDelayed(this, 5_000L)
+        return
+      }
+      if (!wholeApp.isClosingPackage(name) && browserIntervention?.isBlocking(name) != true) {
+        wholeApp.resumeForeground()
+      }
+    }
+  }
+
   override fun onInterrupt() {
     remainingTimeOverlay.stop()
     runCatching { Diagnostics.service(this, true, "interrupt") }
@@ -269,12 +289,15 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     youtube.reset()
     stats.clear()
     instagram.pause()
+    heartbeatHandler.removeCallbacks(resumeAfterInterrupt)
+    heartbeatHandler.post(resumeAfterInterrupt)
   }
 
   override fun onUnbind(intent: Intent?): Boolean {
     connection++
     rulesReady = false
     remainingTimeOverlay.stop()
+    heartbeatHandler.removeCallbacks(resumeAfterInterrupt)
     heartbeatHandler.removeCallbacks(heartbeat)
     unregisterSystemReceiver()
     AccessibilityAccess.disconnected(this)
@@ -285,6 +308,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     connection++
     rulesReady = false
     remainingTimeOverlay.stop()
+    heartbeatHandler.removeCallbacks(resumeAfterInterrupt)
     heartbeatHandler.removeCallbacks(heartbeat)
     if (::preferences.isInitialized) AccessibilityAccess.disconnected(this)
     runCatching { Diagnostics.service(this, false, "destroy") }

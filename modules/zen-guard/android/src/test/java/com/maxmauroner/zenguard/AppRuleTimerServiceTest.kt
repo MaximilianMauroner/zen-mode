@@ -265,6 +265,7 @@ class AppRuleTimerServiceTest {
     AppLimitStore(context).apply { setLimit(APP, 1); addUsage(APP, 60_000L, wallNow()) }
     val root = node(APP)
     val app = window(AccessibilityWindowInfo.TYPE_APPLICATION, root)
+    shadowOf(app).setActive(true)
     val video = window(AccessibilityWindowInfo.TYPE_APPLICATION, node(OTHER_APP))
     shadowOf(video).setPictureInPicture(true)
     val apps = if (videoFirst) listOf(video, app) else listOf(app, video)
@@ -1355,6 +1356,35 @@ class AppRuleTimerServiceTest {
     advance(Duration.ofMillis(20L))
     assertEquals(AppRuleOverlayMode.COOLDOWN, overlay().mode)
     assertTrue(texts().contains("Available again in 1:00"))
+  }
+
+  @Test fun `interruption keeps the daily deadline without another event`() {
+    advance(Duration.ofSeconds(6))
+    val limits = AppLimitStore(context)
+    limits.setLimit(APP, 1)
+    limits.addUsage(APP, 52_000L, wallNow())
+    showAppWindows(APP)
+    windowEvent(APP)
+    advance(Duration.ofSeconds(2))
+    controller.get().onInterrupt()
+    advance(Duration.ofMillis(6100))
+    assertEquals(APP, overlay().requestedPackage())
+    assertEquals(60_000L, limits.usageToday(wallNow())[APP])
+  }
+
+  @Test fun `interruption recovery never bills the previous app in Settings`() {
+    advance(Duration.ofSeconds(6))
+    setAppRuleSafety(AppRuleSafety.fromPackages(context.packageName, setOf(SETTINGS)))
+    val limits = AppLimitStore(context)
+    limits.setLimit(APP, 1)
+    showAppWindows(APP)
+    windowEvent(APP)
+    advance(Duration.ofSeconds(2))
+    controller.get().onInterrupt()
+    showAppWindows(SETTINGS)
+    advance(Duration.ofSeconds(10))
+    assertEquals(2_000L, limits.usageToday(wallNow())[APP])
+    assertNull(overlay().requestedPackage())
   }
 
   @Test fun `a timed visit survives Settings and interruption then ends on time after an event-free return`() {

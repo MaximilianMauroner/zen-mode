@@ -23,8 +23,9 @@ final class Monitor: DeviceActivityMonitor {
         _ = try? Plans.access { plan in
             guard activity == Plans.day(plan.revision),
                   let i = plan.rules.firstIndex(where: { $0.event == event }) else { throw PlanError.conflict }
-            plan.rules[i].blockedDay = Calendar.current.startOfDay(for: Date())
-            plan.rules[i].visit = nil
+            let now = Date()
+            plan.rules[i].blockedDay = Calendar.current.startOfDay(for: now)
+            plan.rules[i].visit = plan.rules[i].visit?.endingBy(now)
         }
     }
 }

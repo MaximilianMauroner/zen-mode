@@ -192,6 +192,8 @@ cutover, with current history preserved.
 
 The AAB must match the reserved package, version, versionCode, and existing
 approved upload certificate. Bundle validation and signature checks stay unchanged.
+It contains native code for ARM only (`armeabi-v7a`, `arm64-v8a`); a missing ARM or
+an extra architecture stops the upload. x86-only devices and emulators are not supported.
 Only the verified AAB copy and sanitized `release.json` records are retained as
 GitHub artifacts for 30 days. Unverified build files and raw EAS logs are excluded.
 Local artifacts default to `~/Downloads/lab4code-releases/zen-mode`; set

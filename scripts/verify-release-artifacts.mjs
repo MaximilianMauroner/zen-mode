@@ -20,6 +20,24 @@ export function assertArtifactIdentity(actual, expected, app) {
   if (actual.certificate !== approvedCertificates[app]) throw new Error('Artifact does not use the approved upload certificate');
 }
 
+// A bundle keeps native code in <module>/lib/<abi>/, with the app itself in the base module.
+export function assertArmOnly(entries) {
+  const all = new Set();
+  const startable = new Set();
+  for (const entry of entries) {
+    const match = /^([^/]+)\/lib\/([^/]+)\/([^/]+\.so)$/.exec(entry.trim());
+    if (!match) continue;
+    all.add(match[2]);
+    // The app cannot start without React Native, so another library alone does not make an ABI usable.
+    if (match[1] === 'base' && match[3] === 'libreactnative.so') startable.add(match[2]);
+  }
+  const expected = ['armeabi-v7a', 'arm64-v8a'];
+  if (all.size !== expected.length || expected.some((abi) => !startable.has(abi))) {
+    throw new Error(`Unexpected AAB ABIs: ${[...all].sort().join(', ') || 'none'}; `
+      + `with libreactnative.so: ${[...startable].sort().join(', ') || 'none'}`);
+  }
+}
+
 export function verifyReleaseArtifacts(aab, expected, app, env = process.env) {
   const read = (program, args) => output(program, args, env);
   const bundletool = env.ANDROID_BUNDLETOOL_JAR;
@@ -28,6 +46,7 @@ export function verifyReleaseArtifacts(aab, expected, app, env = process.env) {
   }
   const java = ['-Xmx512m', '-jar', bundletool];
   read('java', [...java, 'validate', `--bundle=${aab}`]);
+  assertArmOnly(read('jar', ['tf', aab]).split('\n'));
   const value = (attribute) => read('java', [...java, 'dump', 'manifest', `--bundle=${aab}`, `--xpath=/manifest/@${attribute}`]);
   const signature = read('jarsigner', ['-J-Duser.language=en', '-J-Duser.country=US', '-verify', aab]);
   if (!signature.includes('jar verified.')) throw new Error('AAB signature verification failed');

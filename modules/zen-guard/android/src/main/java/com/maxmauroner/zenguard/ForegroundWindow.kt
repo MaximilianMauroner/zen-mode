@@ -28,5 +28,9 @@ internal fun AccessibilityService.focusedApplication(): AccessibilityNodeInfo? {
   if (keyboard) return focused?.root
   if (active == null) return null
   if (windows.isEmpty()) return active
+  // Android can move the active root to the floating video while its controls are visible.
+  if (android.os.Build.VERSION.SDK_INT >= 26 && windows.any {
+      it.isActive && it.isInPictureInPictureMode && it.root?.packageName == active.packageName
+    }) return focused?.root
   return focused?.root?.takeIf { it.packageName == active.packageName }
 }

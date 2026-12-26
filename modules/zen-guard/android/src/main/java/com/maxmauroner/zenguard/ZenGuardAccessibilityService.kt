@@ -280,7 +280,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
 
   private val resumeAfterInterrupt = object : Runnable {
     override fun run() {
-      if (!rulesReady || !hasActiveProtection() || !interactiveAndUnlocked()) return
+      if (!eventsStarted || !hasActiveProtection() || !interactiveAndUnlocked()) return
       if (wholeApp.hasRequestedCard || x.isBlocking || instagram.isBlocking) return
       val name = focusedApplication()?.packageName?.toString()
       if (name == null || name == packageName) {

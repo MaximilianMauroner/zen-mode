@@ -1406,6 +1406,35 @@ class AppRuleTimerServiceTest {
     assertTrue(texts().contains("Available again in 1:00"))
   }
 
+  @Test fun `interruption while Room retries resumes the enforced cap`() {
+    ReflectionHelpers.setField(controller.get(), "rulesReady", false)
+    verifyInterruptedBudget(false)
+  }
+
+  @Test fun `interruption with active PiP resumes the ordinary app underneath`() {
+    verifyInterruptedBudget(true)
+  }
+
+  private fun verifyInterruptedBudget(activePip: Boolean) {
+    advance(Duration.ofSeconds(6))
+    AppLimitStore(context).apply { setLimit(APP, 1); addUsage(APP, 58_000L, wallNow()) }
+    showAppWindows(APP)
+    windowEvent(APP)
+    if (activePip) {
+      val video = node(OTHER_APP)
+      val pip = window(AccessibilityWindowInfo.TYPE_APPLICATION, video)
+      shadowOf(pip).setPictureInPicture(true)
+      shadowOf(pip).setActive(true)
+      shadowOf(controller.get()).apply {
+        setRootInActiveWindow(video)
+        setWindows(listOf(pip, window(AccessibilityWindowInfo.TYPE_APPLICATION, node(APP))))
+      }
+    }
+    controller.get().onInterrupt()
+    advance(Duration.ofMillis(2100))
+    assertEquals(APP, overlay().requestedPackage())
+  }
+
   @Test fun `interruption keeps the daily deadline without another event`() {
     advance(Duration.ofSeconds(6))
     val limits = AppLimitStore(context)

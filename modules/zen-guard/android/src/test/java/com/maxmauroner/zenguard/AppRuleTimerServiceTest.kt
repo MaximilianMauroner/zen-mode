@@ -718,6 +718,126 @@ class AppRuleTimerServiceTest {
     }
   }
 
+  @Test fun `a stricter rule ends an overdue visit now and starts a full rest`() = duringVisit(2, 5) {
+    advance(Duration.ofSeconds(110))
+    saveVisitRule(sessionMinutes = 1, cooldownMinutes = 5)
+    windowEvent(APP)
+    assertResting(292_000L..300_000L)
+  }
+
+  @Test fun `a stricter rule ends the visit at the new limit without another event`() = duringVisit(2, 5) {
+    advance(Duration.ofSeconds(30))
+    saveVisitRule(sessionMinutes = 1, cooldownMinutes = 5)
+    advance(Duration.ofSeconds(29))
+    assertNull(overlay().requestedPackage())
+    advance(Duration.ofSeconds(2))
+    assertResting(298_000L..300_000L)
+  }
+
+  @Test fun `each stricter rule during one visit counts from its start`() = duringVisit(10, 5) {
+    advance(Duration.ofSeconds(20))
+    saveVisitRule(sessionMinutes = 5, cooldownMinutes = 5)
+    advance(Duration.ofSeconds(20))
+    saveVisitRule(sessionMinutes = 2, cooldownMinutes = 5)
+    windowEvent(APP)
+    saveVisitRule(sessionMinutes = 2, cooldownMinutes = 5)
+    advance(Duration.ofSeconds(79))
+    assertNull(overlay().requestedPackage())
+    advance(Duration.ofSeconds(2))
+    assertResting(298_000L..300_000L)
+  }
+
+  @Test fun `a stricter rule never extends a shorter chosen visit`() = duringVisit(5, 5, chosenMinutes = 1) {
+    advance(Duration.ofSeconds(20))
+    saveVisitRule(sessionMinutes = 3, cooldownMinutes = 5)
+    saveVisitRule(sessionMinutes = 2, cooldownMinutes = 5)
+    advance(Duration.ofSeconds(39))
+    assertNull(overlay().requestedPackage())
+    advance(Duration.ofSeconds(2))
+    assertResting(298_000L..300_000L)
+  }
+
+  @Test fun `leaving and reopening a shortened visit resumes it but cannot avoid the rest`() = duringVisit(2, 5) {
+    advance(Duration.ofSeconds(30))
+    showAppWindows(OTHER_APP)
+    windowEvent(OTHER_APP)
+    saveVisitRule(sessionMinutes = 1, cooldownMinutes = 5)
+    advance(Duration.ofSeconds(10))
+    showAppWindows(APP)
+    windowEvent(APP)
+    assertNull(overlay().requestedPackage())
+    advance(Duration.ofSeconds(10))
+    showAppWindows(OTHER_APP)
+    windowEvent(OTHER_APP)
+    advance(Duration.ofSeconds(40))
+    showAppWindows(APP)
+    windowEvent(APP)
+    // The visit ended at 60 s and the app is back at 90 s, so 30 s of rest have passed.
+    assertResting(268_000L..271_000L)
+  }
+
+  @Test fun `a shortened visit keeps its end across a service restart`() = duringVisit(2, 5) {
+    advance(Duration.ofSeconds(30))
+    saveVisitRule(sessionMinutes = 1, cooldownMinutes = 5)
+    restartService()
+    showAppWindows(APP)
+    windowEvent(APP)
+    advance(Duration.ofSeconds(28))
+    assertNull(overlay().requestedPackage())
+    advance(Duration.ofSeconds(3))
+    assertResting(297_000L..300_000L)
+  }
+
+  @Test fun `a visit restored after a service restart is still shortened from its start`() = duringVisit(2, 5) {
+    advance(Duration.ofSeconds(20))
+    restartService()
+    showAppWindows(APP)
+    windowEvent(APP)
+    advance(Duration.ofSeconds(10))
+    saveVisitRule(sessionMinutes = 1, cooldownMinutes = 5)
+    advance(Duration.ofSeconds(28))
+    assertNull(overlay().requestedPackage())
+    advance(Duration.ofSeconds(3))
+    assertResting(297_000L..300_000L)
+  }
+
+  @Test fun `a longer rest keeps the visit and applies when it ends`() = duringVisit(1, 5) {
+    advance(Duration.ofSeconds(30))
+    saveVisitRule(sessionMinutes = 1, cooldownMinutes = 10)
+    windowEvent(APP)
+    advance(Duration.ofSeconds(29))
+    assertNull(overlay().requestedPackage())
+    advance(Duration.ofSeconds(2))
+    assertResting(598_000L..600_000L)
+  }
+
+  @Test fun `a new daily cap keeps the visit and its rest`() = duringVisit(1, 5) {
+    advance(Duration.ofSeconds(30))
+    saveVisitRule(sessionMinutes = 1, cooldownMinutes = 5, dailyMinutes = 10)
+    windowEvent(APP)
+    assertNull(overlay().requestedPackage())
+    advance(Duration.ofSeconds(31))
+    assertResting(298_000L..300_000L)
+  }
+
+  @Test fun `a less strict rule still retires the visit and asks again`() {
+    for ((minutes, rest) in listOf(3 to 5, 2 to 1, 1 to 1)) duringVisit(2, 5) {
+      advance(Duration.ofSeconds(30))
+      saveVisitRule(sessionMinutes = minutes, cooldownMinutes = rest)
+      windowEvent(APP)
+      assertEquals("$minutes/$rest", AppRuleOverlayMode.ASK, overlay().mode)
+      assertEquals(0L, IntentAppStore(context).cooldownRemainingMs(APP, wallNow()))
+    }
+  }
+
+  @Test fun `a removed rule leaves the app open without a card`() = duringVisit(2, 5) {
+    advance(Duration.ofSeconds(30))
+    saveRule("null")
+    windowEvent(APP)
+    advance(Duration.ofSeconds(120))
+    assertNull(overlay().requestedPackage())
+  }
+
   @Test fun `remaining time is optional and follows the active app and protection state`() {
     val preferences = ZenGuardPreferences(context)
     assertFalse(preferences.showRemainingTime)
@@ -1946,16 +2066,53 @@ class AppRuleTimerServiceTest {
   }
 
   /** Saves through the same path as the Limits editor. Room refuses the main thread. */
-  private fun saveVisitRule(sessionMinutes: Int, cooldownMinutes: Int) {
+  private fun saveVisitRule(sessionMinutes: Int, cooldownMinutes: Int, dailyMinutes: Int? = null) =
+    saveRule("""{"mode":"visit","sessionMinutes":$sessionMinutes,"cooldownMinutes":$cooldownMinutes,"dailyMinutes":$dailyMinutes}""")
+
+  private fun saveRule(rule: String) {
     val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
     try {
       worker.submit {
         AppPolicies.load(context)
-        AppPolicies.replace(context, """[{"packageName":"$APP","revision":${AppPolicies.revision(APP)},"rule":{"mode":"visit","sessionMinutes":$sessionMinutes,"cooldownMinutes":$cooldownMinutes,"dailyMinutes":null}}]""")
+        AppPolicies.replace(context, """[{"packageName":"$APP","revision":${AppPolicies.revision(APP)},"rule":$rule}]""")
       }.get()
     } finally {
       worker.shutdownNow()
     }
+  }
+
+  /** Starts a visit under a [minutes] limit with [rest] minutes of downtime, away from midnight. */
+  private fun duringVisit(minutes: Int, rest: Int, chosenMinutes: Int = minutes, check: () -> Unit) {
+    val wall = Instant.parse("2026-10-13T12:00:00Z").toEpochMilli() - SystemClock.elapsedRealtime()
+    wholeApp().appRuleWallClock = { wall + SystemClock.elapsedRealtime() }
+    try {
+      saveVisitRule(minutes, rest)
+      IntentAppStore(context).cancelGrant(APP)
+      openApp(APP)
+      showOverlayWindow(APP)
+      views().filterIsInstance<Button>().single { it.text.startsWith("$chosenMinutes min · until") }.performClick()
+      showAppWindows(APP)
+      assertNull(overlay().requestedPackage())
+      check()
+      wholeApp().closeAppRuleOverlay()
+    } finally {
+      forgetLoadedRules()
+    }
+  }
+
+  private fun assertResting(remainingMs: LongRange) {
+    assertEquals(APP, overlay().requestedPackage())
+    assertEquals(AppRuleOverlayMode.COOLDOWN, overlay().mode)
+    val left = IntentAppStore(context).cooldownRemainingMs(APP, wallNow())
+    assertTrue("rest left: $left", left in remainingMs)
+  }
+
+  private fun restartService() {
+    val clock = wholeApp().appRuleWallClock
+    controller.destroy()
+    controller = Robolectric.buildService(ZenGuardAccessibilityService::class.java).create()
+    wholeApp().appRuleWallClock = clock
+    controller.get().javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(controller.get())
   }
 
   private fun forgetLoadedRules() {

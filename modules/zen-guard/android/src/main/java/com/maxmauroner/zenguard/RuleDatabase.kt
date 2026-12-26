@@ -16,6 +16,18 @@ internal data class AppPolicy(
   @Embedded val rolling: RollingRule? = null,
   @Embedded val earn: EarnRule? = null,
 ) {
+  /**
+   * True when this visit rule only narrows [previous], by the same measure as the settings lock.
+   * A running visit then goes on under the new limit instead of being retired.
+   */
+  fun tightensVisitOf(previous: AppPolicy): Boolean {
+    val old = previous.visit ?: return false
+    val new = visit ?: return false
+    return rolling == previous.rolling && earn == previous.earn &&
+      new.sessionMinutes <= old.sessionMinutes && new.cooldownMinutes >= old.cooldownMinutes &&
+      (previous.daily == null || (daily != null && daily <= previous.daily))
+  }
+
   companion object {
     fun parse(command: JSONObject, safety: AppRuleSafety): AppPolicy {
       val name = command.getString("packageName")
@@ -160,7 +172,16 @@ internal object AppPolicies {
     val rows = List(commands.length()) { AppPolicy.parse(commands.getJSONObject(it), safety) }
     RuleBackup(context).invalidate()
     try {
-      publish(context, dao(context).replace(rows))
+      val before = checkNotNull(snapshot)
+      val after = dao(context).replace(rows)
+      // Carry running visits over before the service can see the new revisions.
+      val visits = IntentAppStore(context)
+      for (policy in after) {
+        val previous = before[policy.packageName] ?: continue
+        if (policy.revision == previous.revision || !policy.tightensVisitOf(previous)) continue
+        visits.shortenGrant(policy.packageName, previous.revision, policy.revision, requireNotNull(policy.visit).sessionMinutes)
+      }
+      publish(context, after)
     } catch (failure: RuntimeException) {
       RuleBackup(context).save(checkNotNull(snapshot).values.toList())
       throw failure

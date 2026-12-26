@@ -87,6 +87,8 @@ internal object AppPolicies {
   private var database: RuleDatabase? = null
   @Volatile private var snapshot: Map<String, AppPolicy>? = null
 
+  @Volatile private var fallback: Map<String, AppPolicy>? = null
+
   @Synchronized private fun dao(context: Context): RuleDao {
     val db = database ?: Room.databaseBuilder(context.applicationContext, RuleDatabase::class.java, NAME)
       .build().also { database = it }
@@ -96,34 +98,44 @@ internal object AppPolicies {
   @Synchronized fun load(context: Context) {
     if (snapshot != null) return
     val limits = AppLimitStore(context)
-    val daily = limits.enforcedLimits()
-    val visits = IntentAppStore(context).enforcedIntents()
-    val rolling = RollingLimitStore(context).enforcedRules()
-    val earn = EarnedTimeStore(context).enforcedRules()
+    val daily = limits.legacyRules()
+    val visits = IntentAppStore(context).legacyRules()
+    val rolling = RollingLimitStore(context).legacyRules()
+    val earn = EarnedTimeStore(context).legacyRules()
     val names = daily.keys + visits.keys + rolling.keys + earn.keys
     val rows = names.filterNot(limits::hasPendingGuidedVisit).map { name ->
       AppPolicy(name, 1, daily[name], visits[name], rolling[name], earn[name])
     }
-    snapshot = dao(context).importLegacy(rows).associateBy { it.packageName }
+    publish(context, dao(context).importLegacy(rows))
   }
 
-  fun preload(context: Context, ready: () -> Unit) {
-    if (snapshot != null || !context.getDatabasePath(NAME).exists()) return ready()
+  private fun publish(context: Context, rows: List<AppPolicy>) {
+    snapshot = rows.associateBy { it.packageName }
+    fallback = null
+    RuleBackup(context).save(rows)
+  }
+
+  fun preload(context: Context, ready: (Boolean) -> Unit) {
+    if (snapshot != null || !context.getDatabasePath(NAME).exists()) return ready(true)
     worker.execute {
-      try {
-        load(context)
-      } catch (failure: RuntimeException) {
-        // Keep the independent feed guards and legacy limits running. The next
-        // snapshot read retries the database and reports the failure to Today.
-        android.util.Log.e("ZenGuard", "Cannot load app rules: ${failure.javaClass.simpleName}")
+      val loaded = synchronized(this) {
+        try {
+          load(context)
+          true
+        } catch (failure: RuntimeException) {
+          android.util.Log.e("ZenGuard", "Cannot load app rules: ${failure.javaClass.simpleName}")
+          // Never substitute pre-import rules when the authoritative store is unavailable.
+          fallback = RuleBackup(context).read().orEmpty()
+          false
+        }
       }
-      android.os.Handler(context.mainLooper).post(ready)
+      android.os.Handler(context.mainLooper).post { ready(loaded) }
     }
   }
 
   fun revisions() = snapshot.orEmpty().mapValues { it.value.revision }
 
-  fun revision(name: String) = snapshot?.get(name)?.revision ?: 0
+  fun revision(name: String) = (snapshot ?: fallback)?.get(name)?.revision ?: 0
 
   // A grant made before the first import belongs to the imported rule (revision one).
   fun visitRevision(name: String) = revision(name).coerceAtLeast(1)
@@ -133,11 +145,19 @@ internal object AppPolicies {
     val commands = JSONArray(json)
     val safety = AppRuleSafety.resolve(context)
     val rows = List(commands.length()) { AppPolicy.parse(commands.getJSONObject(it), safety) }
-    snapshot = dao(context).replace(rows).associateBy { it.packageName }
+    RuleBackup(context).invalidate()
+    try {
+      publish(context, dao(context).replace(rows))
+    } catch (failure: RuntimeException) {
+      RuleBackup(context).save(checkNotNull(snapshot).values.toList())
+      throw failure
+    }
   }
 
   fun <T : Any> effective(legacy: Map<String, T>, select: (AppPolicy) -> T?): Map<String, T> {
-    val rows = snapshot ?: return legacy
+    val rows = snapshot ?: fallback?.let { saved ->
+      return saved.values.mapNotNull { row -> select(row)?.let { row.packageName to it } }.toMap()
+    } ?: return legacy
     if (rows.isEmpty()) return legacy
     val current = legacy.toMutableMap()
     for ((name, row) in rows) {

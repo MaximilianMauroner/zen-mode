@@ -20,7 +20,8 @@ internal class AppLimitStore(context: Context) {
   private val storedUsage = StoredJsonObject(preferences, KEY_USAGE, "daily usage")
 
   /** Package name to daily budget in minutes. */
-  fun enforcedLimits(): Map<String, Int> = AppPolicies.effective(storedLimits.readOrNull()?.let(::parseLimits).orEmpty(), AppPolicy::daily)
+  fun legacyRules() = storedLimits.readOrNull()?.let(::parseLimits).orEmpty()
+  fun enforcedLimits(): Map<String, Int> = AppPolicies.effective(legacyRules(), AppPolicy::daily)
 
   fun limitsOrThrow(): Map<String, Int> = AppPolicies.effective(parseLimits(storedLimits.read()), AppPolicy::daily)
 

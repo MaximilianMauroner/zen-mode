@@ -32,14 +32,10 @@ cancellation. The raw JSON is not passed to the build step. Raw EAS logs stay in
 private files and are never uploaded as artifacts. Do not print tokens, key JSON,
 or EAS logs when diagnosing a run.
 
-Before the first dispatch, the parent/operator must copy the exact current coding
-ledger history to an orphan `release-state` branch in this repository, in
-`ledger.json`. Do not seed from app metadata, create an empty ledger, or reset
-failed attempts. The runtime refuses missing/uninitialized state. The parent owns
-this one-time cutover, live secret verification, removal of the old live Mac
-schedule, and the first hosted dispatch. This code change does not perform them.
-The workflow becomes schedulable on merge. Missing secrets or state stop it before
-reservation. Keep the old live scheduler disabled before activating hosted runs.
+Do not seed the `release-state` ledger from app metadata, create an empty ledger,
+or reset failed attempts. The runtime refuses missing/uninitialized state.
+Missing secrets or state stop the workflow before reservation. Keep the old Mac
+schedule disabled.
 
 ## Durable state and source checks
 

@@ -10,7 +10,7 @@ import { releaseFailure, localChildEnvironment, validateEasVersion } from '../sc
 
 const sha = 'a'.repeat(40);
 const record = { build: true, id: 'fixture', sha, version: '0.1.6', versionCode: 9 };
-const config = { cli: { version: '>= 20.5.1' }, build: { nightly: { autoIncrement: false }, 'nightly-apk': { autoIncrement: false } } };
+const config = { cli: { version: '>= 20.5.1' }, build: { nightly: { autoIncrement: false } } };
 
 // All external effects are mocked; these tests never access real credentials or state.
 async function phase(command, options = {}) {
@@ -25,7 +25,7 @@ async function phase(command, options = {}) {
   if (options.local) Object.assign(env, { GITHUB_ACTIONS: 'false', NIGHTLY_HOST_LOCKED: '1', EXPO_TOKEN: 'fixture-expo', GITHUB_TOKEN: 'fixture-github', PLAY_SERVICE_ACCOUNT_KEY_PATH: '/fixture/key' }, options.env);
   const url = new URL(`../scripts/${filename}`, import.meta.url);
   const source = readFileSync(url, 'utf8').replace(/^#!.*\n/, '').replace(/^import .*;\n/gm, '').replaceAll('import.meta.url', JSON.stringify(url.href));
-  const commands = [], writes = [], outputs = {}, errors = [], removed = [], signals = {};
+  const commands = [], writes = [], outputs = {}, errors = [], removed = [], verified = [], signals = {};
   let preflights = 0;
   let uploads = 0;
   await runInNewContext(`(async () => { ${source} })()`, {
@@ -77,13 +77,13 @@ async function phase(command, options = {}) {
     mkdtempSync: () => '/fixture/worktree', rmSync: (path) => removed.push(path),
     URL, homedir, tmpdir, isAbsolute, join, resolve, fileURLToPath,
     stampRelease() {}, releaseIdentity() {},
-    verifyReleaseArtifacts() { if (options.failVerify) throw new Error('private verification detail'); },
+    verifyReleaseArtifacts(...args) { verified.push(args[0]); if (options.failVerify) throw new Error('private verification detail'); },
     uploadPlayInternal: async () => { uploads++; if (options.failUpload) throw new Error('private unknown Play result'); },
     preflightRelease() { if (++preflights === 2 && options.failSecondPreflight) throw new Error('resource failure'); return env; },
     checkReleaseResources() {}, releaseFailure, localChildEnvironment, validateEasVersion,
     setInterval: () => 1, clearInterval() {},
   });
-  return { commands, writes, outputs, errors, removed, uploads };
+  return { commands, writes, outputs, errors, removed, verified, uploads };
 }
 const ledgerCommands = (result) => result.commands.filter(({ program, args }) => program === 'python3' && args[0].endsWith('nightly-ledger.py'));
 
@@ -147,18 +147,19 @@ test('reserve persists before exposing identity; lost reserve response exposes n
   assert.equal(skipped.writes.length, 0);
 });
 
+// Google Play takes only the bundle. A second EAS build would repeat the whole native build.
+const bundleBuild = (output) => ['build', '--platform', 'android', '--profile', 'nightly', '--local', '--non-interactive', '--freeze-credentials', '--output', output];
+
 test('build only invokes EAS with Expo, never checks, ledger or Play', async () => {
   const result = await phase('build');
   assert.equal(result.outputs.outcome, 'built');
   assert.equal(result.errors.length, 0);
   const children = result.commands.filter(({ program }) => program === 'eas');
-  assert.equal(children.length, 2);
-  for (const child of children) {
-    assert.equal(child.env.EXPO_TOKEN, 'fixture-expo');
-    assert.equal(child.env.GITHUB_TOKEN, undefined);
-    assert.equal(child.env.PLAY_SERVICE_ACCOUNT_JSON, undefined);
-    assert.ok(child.args.includes('--freeze-credentials'));
-  }
+  assert.deepEqual(children.map(({ args }) => args), [bundleBuild('/fixture/evidence/zen-mode.aab')]);
+  assert.equal(children[0].env.EXPO_TOKEN, 'fixture-expo');
+  assert.equal(children[0].env.GITHUB_TOKEN, undefined);
+  assert.equal(children[0].env.PLAY_SERVICE_ACCOUNT_JSON, undefined);
+  assert.deepEqual(result.verified, ['/fixture/evidence/zen-mode.aab']);
   assert.ok(result.commands.every(({ program }) => !['pnpm', 'python3'].includes(program)));
   assert.equal(result.uploads, 0);
 });
@@ -220,6 +221,7 @@ test('cancellation or lost build evidence exposes no terminal output and never f
 });
 
 test('fresh upload verification stops unapproved artifacts before Play access', async () => {
+  assert.deepEqual((await phase('verify-upload')).verified, ['/fixture/evidence/verified/zen-mode.aab']);
   const result = await phase('verify-upload', { failVerify: true });
   assert.equal(result.outputs.outcome, 'failed');
   assert.equal(result.uploads, 0);
@@ -255,6 +257,9 @@ test('local runner retains manual builds and narrows child authentication', asyn
   const checks = result.commands.filter(({ program }) => program === 'pnpm');
   assert.deepEqual(checks.map(({ args }) => args), [['install', '--frozen-lockfile'], ['run', 'verify:app']]);
   for (const child of checks) assert.ok(!child.env.EXPO_TOKEN && !child.env.GITHUB_TOKEN && !child.env.PLAY_SERVICE_ACCOUNT_KEY_PATH);
+  const builds = result.commands.filter(({ program, args }) => program === 'eas' && args[0] === 'build');
+  assert.equal(builds.length, 1);
+  assert.deepEqual(builds[0].args, bundleBuild(result.verified[0]));
   for (const child of result.commands.filter(({ program }) => program === 'eas')) {
     assert.equal(child.env.EXPO_TOKEN, 'fixture-expo');
     assert.equal(child.env.GITHUB_TOKEN, undefined);

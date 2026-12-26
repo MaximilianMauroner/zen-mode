@@ -72,9 +72,7 @@ function evidence(stage, sha, status, record, failure) {
 function profiles() {
   const config = JSON.parse(readFileSync(join(root, 'eas.json'), 'utf8'));
   if (typeof config.cli?.version !== 'string') throw new Error('Expected fetched eas.json cli.version to specify a minimum');
-  for (const name of ['nightly', 'nightly-apk']) {
-    if (config.build?.[name]?.autoIncrement !== false) throw new Error(`${name} must explicitly disable autoIncrement`);
-  }
+  if (config.build?.nightly?.autoIncrement !== false) throw new Error('nightly must explicitly disable autoIncrement');
   return config;
 }
 
@@ -167,11 +165,11 @@ async function runEas(args, logPath) {
 
 function artifacts() {
   const path = resolve(process.env.RELEASE_ARTIFACTS_DIR, 'verified');
-  return { path, apk: join(path, `${app}.apk`), aab: join(path, `${app}.aab`) };
+  return { path, aab: join(path, `${app}.aab`) };
 }
 
-function verify(record, apk, aab) {
-  verifyReleaseArtifacts(apk, aab, { package: 'com.lab4code.zenmode', version: record.version, versionCode: record.versionCode }, app);
+function verify(record, aab) {
+  verifyReleaseArtifacts(aab, { package: 'com.lab4code.zenmode', version: record.version, versionCode: record.versionCode }, app);
 }
 
 async function build() {
@@ -196,18 +194,14 @@ async function build() {
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     chmodSync(logs, 0o700);
     mkdirSync(process.env.RELEASE_ARTIFACTS_DIR, { recursive: true });
-    const apk = join(process.env.RELEASE_ARTIFACTS_DIR, `${app}.apk`);
     const aab = join(process.env.RELEASE_ARTIFACTS_DIR, `${app}.aab`);
-    for (const [profile, target] of [['nightly-apk', apk], ['nightly', aab]]) {
-      stage = profile === 'nightly-apk' ? 'apk-build' : 'aab-build';
-      preflightRelease(root);
-      await runEas(['build', '--platform', 'android', '--profile', profile, '--local', '--non-interactive', '--freeze-credentials', '--output', target], join(logs, `${stage}.log`));
-    }
+    stage = 'aab-build';
+    preflightRelease(root);
+    await runEas(['build', '--platform', 'android', '--profile', 'nightly', '--local', '--non-interactive', '--freeze-credentials', '--output', aab], join(logs, 'aab-build.log'));
     stage = 'artifact-verify';
-    verify(record, apk, aab);
+    verify(record, aab);
     const targets = artifacts();
     mkdirSync(targets.path, { recursive: true });
-    copyFileSync(apk, targets.apk);
     copyFileSync(aab, targets.aab);
     if (cancelled) throw new Error('Build cancelled');
     evidence(stage, record.sha, 'built', record);
@@ -226,8 +220,7 @@ function verifyUpload() {
   let record;
   try {
     record = reservation();
-    const { apk, aab } = artifacts();
-    verify(record, apk, aab);
+    verify(record, artifacts().aab);
   } catch (error) {
     evidence('artifact-verify', process.env.CHECKED_SHA, 'failed', record, true);
     if (!cancelled) output('outcome', 'failed');

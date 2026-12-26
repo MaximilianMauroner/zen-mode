@@ -48,7 +48,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     breakDue = { it == X_PACKAGE && x.breakDue() },
     observeAfterRelease = { name ->
       if (name == X_PACKAGE && preferences.allOfX) heartbeatHandler.post {
-        if (rulesReady && hasActiveProtection()) x.observe(null)
+        if (eventsStarted && hasActiveProtection()) x.observe(null)
       }
     },
     onCardAttached = {

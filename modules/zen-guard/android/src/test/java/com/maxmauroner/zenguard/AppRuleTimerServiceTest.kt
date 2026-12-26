@@ -185,6 +185,7 @@ class AppRuleTimerServiceTest {
     val worker = field("worker").get(AppPolicies) as java.util.concurrent.ExecutorService
     val daily = AppLimitStore(context)
     daily.setLimit(OTHER_APP, 1)
+    daily.setLimit("pending.app", 7, guidedVisitPending = true)
     worker.submit {
       AppPolicies.replace(context, """[
         {"packageName":"$OTHER_APP","revision":1,"rule":null},
@@ -204,6 +205,7 @@ class AppRuleTimerServiceTest {
       worker.submit {}.get()
       advance(Duration.ofMillis(50))
       assertNull(daily.enforcedLimits()[OTHER_APP])
+      assertEquals(7, daily.enforcedLimits()["pending.app"])
       assertEquals(if (validBackup) APP else null, overlay().requestedPackage())
       assertNull(field("snapshot").get(AppPolicies))
       assertFalse(AccessibilityAccess.isReady())
@@ -1691,6 +1693,20 @@ class AppRuleTimerServiceTest {
     advance(Duration.ofMinutes(10))
     openApp(APP)
     assertEquals(AppRuleOverlayMode.ASK, overlay().mode)
+  }
+
+  @Test fun `X starts counting immediately after a visit is granted during Room recovery`() {
+    val x = "com.twitter.android"
+    ZenGuardPreferences(context).useAllOfX()
+    IntentAppStore(context).setIntent(x, 5, 0)
+    openApp(x)
+    ReflectionHelpers.setField(controller.get(), "rulesReady", false)
+    showOverlayWindow(x)
+    views().filterIsInstance<Button>().single { it.text.startsWith("5 min · until") }.performClick()
+    showAppWindows(x)
+    advance(Duration.ofMillis(50))
+    val owner = controller.get().privateField<XOwner>("x")
+    assertTrue(owner.remainingTimeMs(SystemClock.elapsedRealtime()) != null)
   }
 
   @Test fun `a five minute X break takes precedence over offering a second timed visit`() {

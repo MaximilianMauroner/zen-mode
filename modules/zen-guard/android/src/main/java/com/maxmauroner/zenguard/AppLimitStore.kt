@@ -21,9 +21,9 @@ internal class AppLimitStore(context: Context) {
 
   /** Package name to daily budget in minutes. */
   fun legacyRules() = storedLimits.readOrNull()?.let(::parseLimits).orEmpty()
-  fun enforcedLimits(): Map<String, Int> = AppPolicies.effective(legacyRules(), AppPolicy::daily)
+  fun enforcedLimits(): Map<String, Int> = AppPolicies.effective(legacyRules(), AppPolicy::daily, ::hasPendingGuidedVisit)
 
-  fun limitsOrThrow(): Map<String, Int> = AppPolicies.effective(parseLimits(storedLimits.read()), AppPolicy::daily)
+  fun limitsOrThrow(): Map<String, Int> = AppPolicies.effective(parseLimits(storedLimits.read()), AppPolicy::daily, ::hasPendingGuidedVisit)
 
   private fun parseLimits(raw: JSONObject): Map<String, Int> =
     raw.keys().asSequence().associateWith { raw.optInt(it, 0) }.filterValues { it > 0 }

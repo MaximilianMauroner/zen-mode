@@ -154,9 +154,15 @@ internal object AppPolicies {
     }
   }
 
-  fun <T : Any> effective(legacy: Map<String, T>, select: (AppPolicy) -> T?): Map<String, T> {
+  fun <T : Any> effective(
+    legacy: Map<String, T>,
+    select: (AppPolicy) -> T?,
+    pending: (String) -> Boolean = { false },
+  ): Map<String, T> {
     val rows = snapshot ?: fallback?.let { saved ->
-      return saved.values.mapNotNull { row -> select(row)?.let { row.packageName to it } }.toMap()
+      // Unfinished guided caps deliberately stay outside Room. Even a tombstone wins over them.
+      val current = legacy.filterKeys { it !in saved && pending(it) }
+      return current + saved.values.mapNotNull { row -> select(row)?.let { row.packageName to it } }
     } ?: return legacy
     if (rows.isEmpty()) return legacy
     val current = legacy.toMutableMap()

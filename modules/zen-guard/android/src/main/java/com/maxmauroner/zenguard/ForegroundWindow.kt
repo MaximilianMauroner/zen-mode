@@ -9,8 +9,11 @@ import android.view.accessibility.AccessibilityWindowInfo
 internal fun AccessibilityService.interactiveAndUnlocked(): Boolean =
   getSystemService(PowerManager::class.java).isInteractive && !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
+internal fun AccessibilityWindowInfo.isOrdinaryApp(): Boolean =
+  type == AccessibilityWindowInfo.TYPE_APPLICATION && (android.os.Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)
+
 internal fun List<AccessibilityWindowInfo>.foregroundWindow(): AccessibilityWindowInfo? {
-  val apps = filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (android.os.Build.VERSION.SDK_INT < 26 || !it.isInPictureInPictureMode) }
+  val apps = filter { it.isOrdinaryApp() }
   val focused = apps.singleOrNull { it.isFocused }
   if (any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD && it.isActive }) {
     return focused ?: apps.singleOrNull()

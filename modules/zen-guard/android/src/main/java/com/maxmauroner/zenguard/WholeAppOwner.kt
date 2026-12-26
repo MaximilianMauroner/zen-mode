@@ -148,13 +148,24 @@ internal class WholeAppOwner(
    */
   fun trackForegroundApp(event: AccessibilityEvent): Boolean {
     confirmTaskbarVisitForeground()
-    if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || !isScreenInteractive) return false
-
-    var packageName = service.focusedApplication()?.packageName?.toString() ?: event.packageName?.toString() ?: return false
+    if (!isScreenInteractive) return false
+    var packageName = when (event.eventType) {
+      AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
+        service.focusedApplication()?.packageName?.toString() ?: event.packageName?.toString() ?: return false
+      AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+        // Split-screen focus can move without either activity changing state.
+        // Never infer that switch from the package that emitted the window event.
+        if (service.windows.count { it.isOrdinaryApp() } < 2) return false
+        val focused = service.focusedApplication()?.packageName?.toString() ?: return false
+        if (focused == service.packageName || focused == currentForegroundPackage) return false
+        focused
+      }
+      else -> return false
+    }
     if (closingPackage == packageName) return true
     closingPackage = null
     val blockedPackage = appRuleOverlay.requestedPackage()
-    if (blockedPackage != null) {
+    if (blockedPackage != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
       if (event.packageName?.toString() == service.packageName) return false
       // A keyboard or system window is not a switch away from the app under our overlay.
       packageName = foregroundAppPackage() ?: return false

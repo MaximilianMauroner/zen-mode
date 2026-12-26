@@ -304,6 +304,37 @@ class AppRuleTimerServiceTest {
     assertEquals(1L, count(EnforcementReason.APP_LIMIT))
   }
 
+  @Test fun `split screen focus alone blocks a spent app and releases the other app`() {
+    advance(Duration.ofSeconds(6))
+    val limits = AppLimitStore(context)
+    limits.setLimit(APP, 1)
+    limits.addUsage(APP, 60_000L, wallNow())
+    limits.setLimit(OTHER_APP, 2)
+    val spent = node(APP)
+    val free = node(OTHER_APP)
+    val left = window(AccessibilityWindowInfo.TYPE_APPLICATION, spent)
+    val right = window(AccessibilityWindowInfo.TYPE_APPLICATION, free)
+    fun focus(root: AccessibilityNodeInfo) {
+      shadowOf(left).setActive(root === spent)
+      shadowOf(right).setActive(root === free)
+      shadowOf(controller.get()).apply {
+        setWindows(listOf(left, right))
+        setRootInActiveWindow(root)
+      }
+    }
+    focus(free)
+    windowEvent(OTHER_APP)
+    advance(Duration.ofSeconds(2))
+    focus(spent)
+    controller.get().onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+    assertEquals(APP, overlay().requestedPackage())
+    advance(Duration.ofSeconds(3))
+    focus(free)
+    controller.get().onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+    assertNull(overlay().requestedPackage())
+    assertEquals(2_000L, limits.usageToday(wallNow())[OTHER_APP])
+  }
+
   @Test fun `daily cap covers the focused app with PiP above it`() = verifyPipCap(true)
 
   @Test fun `daily cap covers the focused app with PiP below it`() = verifyPipCap(false)

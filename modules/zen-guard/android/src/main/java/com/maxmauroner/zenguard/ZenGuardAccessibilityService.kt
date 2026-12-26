@@ -216,6 +216,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     }
 
     if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+      wholeApp.trackForegroundApp(event)
       youtube.observePictureInPicture(event)
       if (preferences.allOfX) x.observe(null)
       if (instagram.isBlocking) instagram.observe(event)

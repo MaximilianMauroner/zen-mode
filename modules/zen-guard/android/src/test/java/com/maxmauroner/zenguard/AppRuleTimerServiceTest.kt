@@ -491,7 +491,7 @@ class AppRuleTimerServiceTest {
       setRule(APP, 1, 15)
       addUsage(APP, 60_000L, now - 900_000L + 10_000L)
     }
-    IntentAppStore(context).apply { setIntent(APP, 1, 1); recordSessionEnd(APP, now - 45_000L) }
+    IntentAppStore(context).apply { setIntent(APP, 1, 1); recordSessionEnd(APP, now - 45_000L, SystemClock.elapsedRealtime() - 45_000L) }
     openApp(APP)
     showOverlayWindow(APP)
     assertTrue(texts().contains("Available again in 0:15"))
@@ -1449,12 +1449,12 @@ class AppRuleTimerServiceTest {
   }
 
   @Test fun `stored downtime cannot overstate access while an active grant survives a wall-clock change`() {
-    IntentAppStore(context).recordSessionEnd(APP, wallNow() - 61_000L)
+    IntentAppStore(context).recordSessionEnd(APP, wallNow() - 61_000L, SystemClock.elapsedRealtime() - 61_000L)
     startTimedVisit()
     advance(Duration.ofSeconds(50))
     val previousClock = wholeApp().appRuleWallClock
     wholeApp().appRuleWallClock = { previousClock() - 70_000L }
-    assertTrue(IntentAppStore(context).cooldownRemainingMs(APP, wallNow()) > 0L)
+    assertEquals(0L, IntentAppStore(context).cooldownRemainingMs(APP, wallNow()))
     RollingLimitStore(context).apply {
       setRule(APP, 1, 15)
       addUsage(APP, 60_000L, wallNow() - 900_000L + 5_000L)

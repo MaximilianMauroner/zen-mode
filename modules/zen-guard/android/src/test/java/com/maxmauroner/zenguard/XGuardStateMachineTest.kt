@@ -61,6 +61,41 @@ class XGuardStateMachineTest {
     assertEquals(3_661_000L, guard.homeRuntimeState(61_000L).blockedUntilElapsedMs)
   }
 
+  @Test fun `lowering the allowance below paused usage still gives a full break`() {
+    val before = XSettings(allScreens = true, homeAllowanceMs = 30 * 60_000L)
+    val lowered = before.copy(homeAllowanceMs = 60_000L)
+    val left = 29 * 60_000L
+    val edited = 35 * 60_000L
+    fun pausedAfter29Minutes() = XGuardStateMachine().also { guard ->
+      guard.next(XSurface.HOME, 0L, before)
+      guard.next(XSurface.HOME, left - 1_000L, before)
+      guard.pause(left, before)
+    }
+
+    val away = pausedAfter29Minutes()
+    away.pause(edited, lowered)
+    assertEquals(edited + 3_600_000L, away.homeRuntimeState(edited).blockedUntilElapsedMs)
+
+    val returning = pausedAfter29Minutes()
+    assertEquals(XAction.HOME_BREAK, returning.next(XSurface.HOME, edited, lowered))
+    assertEquals(XAction.HOME_BREAK, returning.next(XSurface.HOME, edited + 3_599_999L, lowered))
+    assertEquals(XAction.NONE, returning.next(XSurface.HOME, edited + 3_600_000L, lowered))
+  }
+
+  @Test fun `a late callback starts the break when the allowance ran out`() {
+    val settings = XSettings(allScreens = true, homeAllowanceMs = 300_000L)
+    val observed = XGuardStateMachine()
+    observed.next(XSurface.HOME, 0L, settings)
+    observed.next(XSurface.HOME, 290_000L, settings)
+    assertEquals(XAction.HOME_BREAK, observed.next(XSurface.HOME, 340_000L, settings))
+    assertEquals(3_900_000L, observed.homeRuntimeState(340_000L).blockedUntilElapsedMs)
+
+    val left = XGuardStateMachine()
+    left.next(XSurface.HOME, 0L, settings)
+    left.pause(340_000L, settings)
+    assertEquals(3_900_000L, left.homeRuntimeState(340_000L).blockedUntilElapsedMs)
+  }
+
   @Test fun `Home remains blocked for one hour after leaving and reopening X`() {
     val guard = XGuardStateMachine()
     val settings = XSettings(homeAllowanceMs = 60_000L)

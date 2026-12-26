@@ -7,7 +7,10 @@ package com.maxmauroner.zenguard
  * cannot stretch or shrink a session. The tracker keeps no clock of its own
  * and can be unit tested; every entry point takes the current time explicitly.
  */
-internal class IntentSessionTracker {
+internal class IntentSessionTracker(
+  /** New end of a visit from the given rule revision that a stricter rule kept running, or null. */
+  private val shortenedEnd: (packageName: String, revision: Int) -> Long? = { _, _ -> null },
+) {
   private sealed interface Visit {
     data object Timed : Visit
     data object AwaitingVideo : Visit
@@ -26,8 +29,13 @@ internal class IntentSessionTracker {
     grantUntil(packageName, nowElapsedMs + durationMinutes * 60_000L, watchOneVideo)
   }
 
-  private fun current(packageName: String) =
-    sessions[packageName]?.takeIf { it.revision == AppPolicies.visitRevision(packageName) }
+  private fun current(packageName: String): Session? {
+    val session = sessions[packageName] ?: return null
+    val revision = AppPolicies.visitRevision(packageName)
+    if (session.revision == revision) return session
+    val end = shortenedEnd(packageName, session.revision) ?: return null
+    return session.copy(expiresAt = minOf(session.expiresAt, end), revision = revision).also { sessions[packageName] = it }
+  }
 
   fun deadline(packageName: String): Long? = current(packageName)?.expiresAt
 

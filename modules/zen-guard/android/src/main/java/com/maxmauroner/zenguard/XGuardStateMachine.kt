@@ -81,16 +81,12 @@ internal class XGuardStateMachine {
         if (now < blockedUntil) return XAction.HOME_BREAK
         normalizeExpiredLockout(now)
       }
-      if (homeObservationRequired) {
-        // A reconnect or unverifiable root gap never contributes its whole gap to X usage.
-        homeObservationRequired = false
-        lastHomeAt = now
-      } else {
-        lastHomeAt?.let { homeElapsedMs = saturatingUsageAdd(homeElapsedMs, elapsedMsSince(now, it)) }
-        lastHomeAt = now
-      }
+      // A reconnect or unverifiable root gap never contributes its whole gap to X usage.
+      val chargedMs = if (homeObservationRequired) 0L else chargeHomeTime(now)
+      homeObservationRequired = false
+      lastHomeAt = now
       if (homeElapsedMs >= settings.homeAllowanceMs.coerceAtLeast(0L)) {
-        beginLockout(now, settings)
+        beginLockout(now, settings, chargedMs)
         return XAction.HOME_BREAK
       }
     }
@@ -110,9 +106,9 @@ internal class XGuardStateMachine {
     }
     val now = nowMs?.coerceIn(0L, HOME_FEED_MAX_SAFE_TIMESTAMP_MS)
     if (homeLockoutState == HomeFeedLockoutState.NONE && now != null) {
-      lastHomeAt?.let { homeElapsedMs = saturatingUsageAdd(homeElapsedMs, elapsedMsSince(now, it)) }
+      val chargedMs = chargeHomeTime(now)
       if (settings != null && homeElapsedMs >= settings.homeAllowanceMs.coerceAtLeast(0L)) {
-        beginLockout(now, settings)
+        beginLockout(now, settings, chargedMs)
       }
     }
     lastHomeAt = null
@@ -214,8 +210,19 @@ internal class XGuardStateMachine {
     ).normalizedAt(now)
   }
 
-  private fun beginLockout(nowMs: Long, settings: XSettings) {
-    val overrun = (homeElapsedMs - settings.homeAllowanceMs).coerceAtLeast(0L)
+  /** Adds the time since the last observation and returns how much that was. */
+  private fun chargeHomeTime(nowMs: Long): Long {
+    val chargedMs = lastHomeAt?.let { elapsedMsSince(nowMs, it) } ?: 0L
+    homeElapsedMs = saturatingUsageAdd(homeElapsedMs, chargedMs)
+    return chargedMs
+  }
+
+  /**
+   * A late callback starts the break when the allowance ran out. Only the [chargedMs] just added can
+   * be late: earlier time was allowed then, even if a lower allowance has been set since.
+   */
+  private fun beginLockout(nowMs: Long, settings: XSettings, chargedMs: Long) {
+    val overrun = (homeElapsedMs - settings.homeAllowanceMs).coerceIn(0L, chargedMs)
     homeElapsedMs = settings.homeAllowanceMs
     homeBlockedUntil = saturatingTimestampAdd((nowMs - overrun).coerceAtLeast(0L), settings.homeLockoutMs)
     homeLockoutState = HomeFeedLockoutState.ACTIVE

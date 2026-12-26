@@ -62,6 +62,21 @@ class RuleDatabaseTest {
     } finally { db.close() }
   }
 
+  @Test fun savingTheSameRuleKeepsItsRevisionAndStillRejectsStaleEdits() {
+    val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), RuleDatabase::class.java)
+      .allowMainThreadQueries().build()
+    try {
+      val dao = db.rules()
+      val first = AppPolicy("x", 1, 60, IntentRule(5, 60))
+      dao.replace(listOf(first))
+      assertEquals(listOf(first), dao.replace(listOf(first.copy(revision = 2))))
+      val tighter = first.copy(revision = 2, daily = 30)
+      assertEquals(listOf(tighter), dao.replace(listOf(tighter)))
+      assertThrows(IllegalStateException::class.java) { dao.replace(listOf(first.copy(revision = 2))) }
+      assertEquals(listOf(tighter), dao.read())
+    } finally { db.close() }
+  }
+
   @Test fun importKeepsCombinedRulesAndNeverReplaysADeletion() {
     val context = RuntimeEnvironment.getApplication()
     fun database() = Room.databaseBuilder(context, RuleDatabase::class.java, "restart.db")

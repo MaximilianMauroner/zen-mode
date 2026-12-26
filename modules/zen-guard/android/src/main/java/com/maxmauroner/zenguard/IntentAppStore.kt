@@ -1,6 +1,7 @@
 package com.maxmauroner.zenguard
 
 import android.content.Context
+import android.os.SystemClock
 import android.provider.Settings
 import org.json.JSONObject
 
@@ -64,25 +65,48 @@ internal class IntentAppStore(private val context: Context) {
 
   fun saveGrant(packageName: String, endElapsed: Long, endWall: Long, video: Boolean, revision: Int = AppPolicies.visitRevision(packageName)): Boolean {
     val value = JSONObject().put("boot", boot).put("elapsed", endElapsed).put("wall", endWall).put("video", video).put("revision", revision)
+      .put("length", endElapsed - SystemClock.elapsedRealtime()).put("granted", revision)
     return preferences.edit().putString("visit_$packageName", value.toString()).commit()
   }
 
+  /**
+   * Moves a running visit to a stricter rule. It ends [limitMinutes] after its start, or now when
+   * that has passed, so the rest that follows is never shortened by the edit.
+   */
+  fun shortenGrant(name: String, fromRevision: Int, toRevision: Int, limitMinutes: Int) {
+    val value = storedGrant(name)?.takeIf { it.optInt("revision", 1) == fromRevision } ?: return
+    val now = SystemClock.elapsedRealtime()
+    val remaining = if (isThisBoot(value)) value.optLong("elapsed") - now else value.optLong("wall") - System.currentTimeMillis()
+    // Earlier versions saved no length. Such a visit gets at most the new limit from now.
+    val length = value.optLong("length", remaining)
+    val cut = (length - limitMinutes * 60_000L).coerceIn(0L, remaining.coerceAtLeast(0L))
+    value.put("boot", boot).put("elapsed", now + remaining - cut).put("wall", value.optLong("wall") - cut)
+      .put("length", length - cut).put("granted", value.optInt("granted", fromRevision)).put("revision", toRevision)
+    preferences.edit().putString("visit_$name", value.toString()).commit()
+  }
+
+  /** The new end of a visit granted at or before [sessionRevision] that a stricter rule kept running. */
+  fun shortenedEnd(name: String, sessionRevision: Int): Long? =
+    currentGrant(name)?.takeIf { it.optInt("granted", Int.MAX_VALUE) <= sessionRevision }?.optLong("elapsed")
+
+  private fun isThisBoot(grant: JSONObject) = boot >= 0 && grant.optInt("boot", -1) == boot
+
+  private fun storedGrant(name: String): JSONObject? =
+    StoredJsonObject(preferences, "visit_$name", "visit deadline").readOrNull()?.takeIf { it.has("wall") }
+
   private fun currentGrant(name: String): JSONObject? =
-    StoredJsonObject(preferences, "visit_$name", "visit deadline").readOrNull()?.takeIf {
-      it.has("wall") && it.optInt("revision", 1) == AppPolicies.visitRevision(name)
-    }
+    storedGrant(name)?.takeIf { it.optInt("revision", 1) == AppPolicies.visitRevision(name) }
 
   fun visitEnd(name: String, wall: Long): Long? {
     val value = currentGrant(name) ?: return null
-    return if (boot >= 0 && value.optInt("boot", -1) == boot)
-      wall + value.optLong("elapsed") - android.os.SystemClock.elapsedRealtime()
+    return if (isThisBoot(value)) wall + value.optLong("elapsed") - SystemClock.elapsedRealtime()
     else value.optLong("wall")
   }
 
   fun restoreGrants(tracker: IntentSessionTracker, elapsed: Long, wall: Long) {
     for ((name, rule) in enforcedIntents()) {
       val value = currentGrant(name) ?: continue
-      val remaining = if (boot >= 0 && value.optInt("boot", -1) == boot) value.optLong("elapsed") - elapsed
+      val remaining = if (isThisBoot(value)) value.optLong("elapsed") - elapsed
         else value.optLong("wall") - wall
       if (remaining <= 0 || value.optBoolean("video")) {
         recordSessionEnd(name, wall + minOf(0L, remaining), elapsed + minOf(0L, remaining))

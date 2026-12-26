@@ -275,7 +275,13 @@ class InstagramConnectionServiceTest {
     assertTrue(deadline.isPending)
     advance(Duration.ofSeconds(10))
 
+    // Reconnecting checks the app in front. Android reports no window yet, so only the old deadline is left.
+    shadowOf(controller.get()).apply {
+      setRootInActiveWindow(null)
+      setWindows(emptyList())
+    }
     reconnect()
+    showRoot(node(INSTAGRAM, "clips_viewer_view_pager"))
 
     assertNull(policy.reelsWindowRemainingMs(SystemClock.elapsedRealtime()))
     assertNull(policy.debugState(SystemClock.elapsedRealtime()).blockerReason)
@@ -299,6 +305,20 @@ class InstagramConnectionServiceTest {
     assertEquals(2, stoppedToday())
     assertEquals(2L, enforcementCount(EnforcementReason.INSTAGRAM_REELS))
     assertTrue(shadowOf(controller.get()).globalActionsPerformed.isEmpty())
+  }
+
+  @Test fun `Reels in front are blocked again on reconnect without another event`() {
+    val policy = grantOneMinuteWindow()
+    advance(Duration.ofSeconds(10))
+    assertTrue(overlayViews().isEmpty())
+
+    reconnect()
+    advance(Duration.ofMillis(20))
+
+    assertEquals(InstagramBlockReason.REELS_ENTRY, policy.debugState(SystemClock.elapsedRealtime()).blockerReason)
+    assertTrue(overlayViews().single().isAttachedToWindow)
+    assertEquals(1, stoppedToday())
+    assertEquals(1L, enforcementCount(EnforcementReason.INSTAGRAM_REELS))
   }
 
   private data class MessagesTree(val root: AccessibilityNodeInfo, val tab: AccessibilityNodeInfo)

@@ -65,6 +65,19 @@ internal abstract class RuleDao {
   open fun replace(rows: List<AppPolicy>): List<AppPolicy> {
     require(rows.distinctBy { it.packageName }.size == rows.size)
     val existing = read().associateBy { it.packageName }
+    val proposed = existing + rows.associateBy { it.packageName }
+    for (row in rows) {
+      val habit = row.earn?.habitPackage ?: continue
+      if (existing[row.packageName]?.earn?.habitPackage == habit) continue
+      // Only a new edge can create a cycle. Leave unrelated legacy cycles editable.
+      val seen = mutableSetOf<String>()
+      var next = habit
+      while (seen.add(next)) {
+        require(next != row.packageName) { "Choose a habit that does not depend on this app." }
+        next = proposed[next]?.earn?.habitPackage ?: break
+      }
+    }
+
     for (row in rows) {
       val previous = existing[row.packageName]
       if (previous == row) continue

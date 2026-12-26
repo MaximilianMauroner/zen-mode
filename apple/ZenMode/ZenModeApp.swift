@@ -135,7 +135,7 @@ struct Today: View {
                 for i in data.rules.indices {
                     guard let visit = data.rules[i].visit, visit.active(at: now) else { continue }
                     if needsDay || !activities.contains(Plans.stop(visit.id)) {
-                        data.rules[i].visit = nil
+                        data.rules[i].visit = visit.endingBy(now)
                     }
                 }
                 if needsDay {

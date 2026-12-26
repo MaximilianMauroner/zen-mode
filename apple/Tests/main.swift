@@ -26,6 +26,13 @@ precondition(capped.endingBy(threshold.addingTimeInterval(30)) == capped)
 let resting = Visit(id: UUID(), end: threshold.addingTimeInterval(-60), restMinutes: 60)
 precondition(resting.endingBy(threshold) == resting)
 
+// Reload ends an unmonitored visit immediately. Reopening must not restart rest.
+let interrupted = original.endingBy(midnight)
+precondition(interrupted.id == original.id)
+precondition(interrupted.resting(at: midnight))
+precondition(interrupted.available == midnight.addingTimeInterval(3600))
+precondition(interrupted.endingBy(midnight.addingTimeInterval(60)) == interrupted)
+
 print("Passed \(cases.count) visit scenarios")
 
 #if PLAN_TESTS

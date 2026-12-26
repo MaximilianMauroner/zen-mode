@@ -24,7 +24,8 @@ internal class IntentAppStore(private val context: Context) {
   private val storedLastEnds = StoredJsonObject(preferences, KEY_LAST_ENDS, "visit ends")
 
   /** Package name to its intent rule. Entries in the old shape are skipped. */
-  fun enforcedIntents(): Map<String, IntentRule> = AppPolicies.effective(storedIntents.readOrNull()?.let(::parseIntents).orEmpty(), AppPolicy::visit)
+  fun legacyRules() = storedIntents.readOrNull()?.let(::parseIntents).orEmpty()
+  fun enforcedIntents(): Map<String, IntentRule> = AppPolicies.effective(legacyRules(), AppPolicy::visit)
 
   fun intentsOrThrow(): Map<String, IntentRule> = AppPolicies.effective(parseIntents(storedIntents.read()), AppPolicy::visit)
 

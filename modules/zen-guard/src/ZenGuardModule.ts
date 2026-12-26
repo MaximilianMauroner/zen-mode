@@ -11,6 +11,7 @@ export type ZenGuardStatus = {
   endScreen: EndScreen;
   showRemainingTime: boolean;
   serviceEnabled: boolean;
+  serviceReady: boolean;
   serviceDisabledAt: number | null;
   serviceDisabledThrough: number | null;
   currentConsent: boolean;

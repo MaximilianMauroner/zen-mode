@@ -7,6 +7,7 @@ class GuardPreview {
       endScreen: 'focus',
       showRemainingTime: false,
       serviceEnabled: false,
+      serviceReady: false,
       serviceDisabledAt: null,
       serviceDisabledThrough: null,
       currentConsent: false,

@@ -16,7 +16,9 @@ import org.json.JSONObject
 class ZenGuardAccessibilityService : AccessibilityService() {
   private lateinit var preferences: ZenGuardPreferences
   private var connection = 0
-  private var rulesReady = false
+  private var eventsStarted = false
+  @Volatile internal var rulesReady = false
+    private set
   private val heartbeatHandler = Handler(Looper.getMainLooper())
   private val heartbeat = object : Runnable {
     override fun run() {
@@ -46,7 +48,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
     breakDue = { it == X_PACKAGE && x.breakDue() },
     observeAfterRelease = { name ->
       if (name == X_PACKAGE && preferences.allOfX) heartbeatHandler.post {
-        if (rulesReady && hasActiveProtection()) x.observe(null)
+        if (eventsStarted && hasActiveProtection()) x.observe(null)
       }
     },
     onCardAttached = {
@@ -74,7 +76,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   private var systemReceiverRegistered = false
   private val systemReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
-      if (!rulesReady) return
+      if (!eventsStarted) return
       if (intent?.action == Intent.ACTION_SHUTDOWN) {
         AccessibilityAccess.recordCleanShutdown(this@ZenGuardAccessibilityService)
         return
@@ -142,20 +144,33 @@ class ZenGuardAccessibilityService : AccessibilityService() {
       systemReceiverRegistered = true
     }
     val generation = ++connection
+    eventsStarted = false
     rulesReady = false
-    AppPolicies.preload(applicationContext) {
+    loadRules(generation)
+  }
+
+  private fun loadRules(generation: Int) {
+    if (generation != connection) return
+    AppPolicies.preload(applicationContext) { loaded ->
       if (generation != connection) return@preload
-      rulesReady = true
+      if (!loaded) {
+        heartbeatHandler.postDelayed({ loadRules(generation) }, 2_000L)
+        if (eventsStarted) return@preload
+      }
+      rulesReady = loaded
       wholeApp.start()
       if (hasActiveProtection() && interactiveAndUnlocked()) wholeApp.resumeForeground()
-      x.start()
-      instagram.start()
+      if (!eventsStarted) {
+        x.start()
+        instagram.start()
+        eventsStarted = true
+      }
       remainingTimeOverlay.refresh()
     }
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-    if (!rulesReady || event == null) return
+    if (!eventsStarted || event == null) return
     if (event.packageName?.toString() == packageName && remainingTimeOverlay.ownsWindow(event.windowId)) return
     try {
       handleAccessibilityEvent(event)
@@ -273,6 +288,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
 
   override fun onUnbind(intent: Intent?): Boolean {
     connection++
+    eventsStarted = false
     rulesReady = false
     remainingTimeOverlay.stop()
     heartbeatHandler.removeCallbacks(heartbeat)
@@ -283,6 +299,7 @@ class ZenGuardAccessibilityService : AccessibilityService() {
 
   override fun onDestroy() {
     connection++
+    eventsStarted = false
     rulesReady = false
     remainingTimeOverlay.stop()
     heartbeatHandler.removeCallbacks(heartbeat)

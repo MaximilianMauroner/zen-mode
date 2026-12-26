@@ -65,6 +65,9 @@ export async function acceptSetupConsent(): Promise<void> {
 
 async function confirmAndroidAccess() {
   const status = await getZenGuardStatus();
+  if (status.serviceEnabled && !status.serviceReady) {
+    throw new Error('Zen Mode is reconnecting to Android. Try again in a moment.');
+  }
   if (!canFinishAndroidSetup(status, await hasCurrentNativeConsent())) {
     throw new Error('Enable Zen Mode in Android Accessibility settings, then return and try again.');
   }

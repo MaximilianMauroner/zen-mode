@@ -44,7 +44,7 @@ class VisitRecoveryTest {
       store.restoreGrants(restored, 290_000, 690_000)
       assertEquals(10_000L, restored.remainingMs(name, 290_000))
       store.restoreGrants(IntentSessionTracker(), 310_000, 710_000)
-      assertEquals(3_590_000L, store.cooldownRemainingMs(name, 710_000))
+      assertEquals(3_590_000L, store.cooldownRemainingMs(name, 710_000, 310_000))
     } finally {
       worker.shutdownNow()
     }
@@ -83,7 +83,7 @@ class VisitRecoveryTest {
     assertEquals(30_000L, running.remainingMs(name, start + 30_000))
 
     store.restoreGrants(IntentSessionTracker(), start + 90_000, 790_000)
-    assertEquals(270_000L, store.cooldownRemainingMs(name, 790_000))
+    assertEquals(270_000L, store.cooldownRemainingMs(name, 790_000, start + 90_000))
   }
 
   @Test fun aStricterRuleAfterARebootCountsFromTheVisitStart() {

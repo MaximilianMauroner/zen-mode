@@ -767,7 +767,10 @@ class YouTubeHomeServiceTest {
     advance(10_000)
     assertNoClick(tree)
     contentEvent()
+    // Reconnecting checks the app in front. Another app is there, so only the old deadline could click.
+    showRoot(node().apply { packageName = "app.other" })
     connect()
+    showRoot(tree.root)
     advance(10_000)
     assertNoClick(tree)
     contentEvent()
@@ -775,6 +778,17 @@ class YouTubeHomeServiceTest {
     destroyed = true
     advance(10_000)
     assertNoClick(tree)
+  }
+
+  @Test fun `reconnecting on Home starts a new ten seconds`() {
+    val tree = homeTree()
+    enter(tree)
+    advance(6_000)
+    connect()
+    advance(9_999)
+    assertNoClick(tree)
+    advance(1)
+    assertEquals(listOf(ACTION_CLICK), shadowOf(tree.subscriptions).performedActions)
   }
 
   @Test fun `a settings window cancels the deadline before its accessibility event`() {

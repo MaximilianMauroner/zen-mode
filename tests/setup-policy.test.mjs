@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { canFinishAndroidSetup, isSetupComplete, shouldShowCustomizePrompt } from '../src/features/protection/setup-policy.ts';
+import { protectionStatusLabel, canFinishAndroidSetup, isSetupComplete, shouldShowCustomizePrompt } from '../src/features/protection/setup-policy.ts';
 
 test('Android setup requires both durable UI completion and current native consent', () => {
   assert.equal(isSetupComplete('android', true, true), true);
@@ -15,7 +15,11 @@ test('web preview setup does not require an unavailable native consent record', 
 });
 
 test('Android setup finishes only with a fresh available service and current consent', () => {
-  const ready = { available: true, serviceEnabled: true, currentConsent: true };
+  const ready = { available: true, serviceEnabled: true, serviceReady: true, currentConsent: true, protectionEnabled: true };
+  const disconnected = { ...ready, serviceReady: false };
+  assert.equal(canFinishAndroidSetup(disconnected, true), false);
+  assert.equal(protectionStatusLabel(disconnected), 'Reconnecting');
+  assert.equal(protectionStatusLabel(ready), 'Running');
   assert.equal(canFinishAndroidSetup(ready, true), true);
   assert.equal(canFinishAndroidSetup({ ...ready, serviceEnabled: false }, true), false);
   assert.equal(canFinishAndroidSetup({ ...ready, currentConsent: false }, true), false);

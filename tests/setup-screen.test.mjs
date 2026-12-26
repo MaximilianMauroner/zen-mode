@@ -138,7 +138,7 @@ async function setup({ activePasscode, platform = 'android', endScreen = 'off', 
   store.values.clear();
   native.calls.length = 0;
   Object.assign(native.status, {
-    available: true, serviceEnabled: false, currentConsent: false, protectionEnabled: false, endScreen,
+    available: true, serviceEnabled: false, serviceReady: true, currentConsent: false, protectionEnabled: false, endScreen,
     appAvailability, dailyCaps: {}, visits: {}, rules: {}, observation: {}, accessChecks: [], rolling: [], earn: [],
     pendingVisits: new Set(), failVisitFor: undefined,
   });

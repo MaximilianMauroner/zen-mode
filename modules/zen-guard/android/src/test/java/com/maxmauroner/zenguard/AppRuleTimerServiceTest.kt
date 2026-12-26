@@ -206,12 +206,14 @@ class AppRuleTimerServiceTest {
       assertNull(daily.enforcedLimits()[OTHER_APP])
       assertEquals(if (validBackup) APP else null, overlay().requestedPackage())
       assertNull(field("snapshot").get(AppPolicies))
+      assertFalse(AccessibilityAccess.isReady())
 
       sql.execSQL("ALTER TABLE temporarily_missing RENAME TO AppPolicy")
       advance(Duration.ofSeconds(3))
       worker.submit {}.get()
       advance(Duration.ofMillis(50))
       assertEquals(2, AppPolicies.revisions()[OTHER_APP])
+      assertTrue(AccessibilityAccess.isReady())
       assertEquals(APP, overlay().requestedPackage())
     } finally {
       db.close()

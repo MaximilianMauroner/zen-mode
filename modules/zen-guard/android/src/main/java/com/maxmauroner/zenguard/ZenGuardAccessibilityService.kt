@@ -17,7 +17,8 @@ class ZenGuardAccessibilityService : AccessibilityService() {
   private lateinit var preferences: ZenGuardPreferences
   private var connection = 0
   private var eventsStarted = false
-  private var rulesReady = false
+  @Volatile internal var rulesReady = false
+    private set
   private val heartbeatHandler = Handler(Looper.getMainLooper())
   private val heartbeat = object : Runnable {
     override fun run() {

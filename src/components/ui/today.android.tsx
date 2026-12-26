@@ -3,6 +3,7 @@ import { background, clickable, fillMaxWidth, padding, weight, width as fixedWid
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
+import { getEarnPresentation } from '@/features/protection/app-rule-presentation';
 import { getFeedPresentation } from '@/features/protection/feed-presentation';
 import { clock, getHomeFeedTimeLabel } from '@/features/protection/home-feed-time';
 import { getRuleSnapshot } from '@/features/protection/native';
@@ -64,7 +65,7 @@ export function Today({ status, onFeed }: TodayProps) {
       if (window.availableAt) pauses.push(window.availableAt);
       limits.push({ ms, text: clock(ms) + ' left in ' + window.windowMinutes + 'm' });
     }
-    if (credit) limits.push({ ms: credit.balanceMs, text: clock(credit.balanceMs) + ' earned in ' + credit.habitLabel });
+    if (credit && !credit.suspendedByCycle) limits.push({ ms: credit.balanceMs, text: clock(credit.balanceMs) + ' earned in ' + credit.habitLabel });
     if (key === 'x') {
       const text = getHomeFeedTimeLabel(status, 'x');
       if (text) limits.push({ ms: status.xHomeMinutes * 60000 - status.xHomeUsedMs, text });
@@ -75,6 +76,7 @@ export function Today({ status, onFeed }: TodayProps) {
       const until = Math.max(...pauses);
       lines.unshift('Available ' + (until >= new Date(now).setHours(24,0,0,0) ? 'tomorrow ' : '') + time(until));
     }
+    if (credit?.suspendedByCycle) lines.push(getEarnPresentation(credit).summary);
     if (visit) lines.push('Up to ' + visit.sessionMinutes + 'm per visit, ' + visit.cooldownMinutes + 'm rest');
     const feed = (id: Parameters<typeof getFeedPresentation>[1]) => getFeedPresentation(status, id, false).statusLabel;
     if (key === 'x') lines.push('Videos · ' + feed('xVideos'));

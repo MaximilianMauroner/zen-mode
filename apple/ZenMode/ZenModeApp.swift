@@ -135,7 +135,7 @@ struct Today: View {
                 for i in data.rules.indices {
                     guard let visit = data.rules[i].visit, visit.active(at: now) else { continue }
                     if needsDay || !activities.contains(Plans.stop(visit.id)) {
-                        data.rules[i].visit = nil
+                        data.rules[i].visit = visit.endingBy(now)
                     }
                 }
                 if needsDay {
@@ -203,7 +203,7 @@ struct Editor: View {
                     Text(plan.parent ? "Every edit needs parent approval. A time lock freezes edits until it expires." : "You can tighten limits while locked.")
                 }
                 if let error { Text(error).foregroundStyle(.red) }
-                Button("Save rules", action: save).disabled(plan.rules.isEmpty)
+                Button("Save rules", action: save)
             }
             .navigationTitle("Settings")
             .toolbar { Button("Cancel") { dismiss() } }
@@ -228,13 +228,8 @@ struct Editor: View {
             guard AuthorizationCenter.shared.authorizationStatus.allowsVisits else { throw PlanError.authorization }
             let previous = try Plans.read()
             guard previous.revision == plan.revision else { throw PlanError.conflict }
-            let weaker = previous.rules.contains { old in
-                guard let rule = next.rules.first(where: { $0.token == old.token }) else { return true }
-                return old.cap < rule.cap || old.maximum < rule.maximum || old.rest > rule.rest
-            }
-            if previous.parent || weaker || previous.parent != next.parent || lock != "Keep" || (previous.hideShorts && !next.hideShorts) {
-                if let until = previous.lockedUntil, until > Date() { throw LockError.wait(until) }
-                if let key = previous.credential { try Credential.verify(key, current) }
+            try previous.authorizeEdit(to: next, changingLock: lock != "Keep", now: Date()) { key in
+                try Credential.verify(key, current)
             }
             if lock == "Passcode" {
                 guard password.count >= 6 && password == confirmation else { throw LockError.mismatch }
@@ -245,6 +240,7 @@ struct Editor: View {
                 next.credential = nil
                 next.lockedUntil = Date().addingTimeInterval(Double(days * 86400))
             }
+            var obsolete: [UUID] = []
             try Plans.access { data in
                 guard data.revision == previous.revision else { throw PlanError.conflict }
                 guard AuthorizationCenter.shared.authorizationStatus.allowsVisits else { throw PlanError.authorization }
@@ -255,11 +251,11 @@ struct Editor: View {
                 }
                 // A threshold for past usage may arrive as soon as the monitor starts.
                 // Keep the new revision under the same lock as its registration.
-                try Plans.arm(next)
+                if next.needsDailyMonitor { try Plans.arm(next) }
+                let retained = Set(next.rules.compactMap { $0.visit?.id })
+                obsolete = data.rules.compactMap { $0.visit?.id }.filter { !retained.contains($0) }
                 data = next
             }
-            let retained = Set(next.rules.compactMap { $0.visit?.id })
-            let obsolete = previous.rules.compactMap { $0.visit?.id }.filter { !retained.contains($0) }
             DeviceActivityCenter().stopMonitoring([Plans.day(previous.revision)] + obsolete.map(Plans.stop))
             if let key = previous.credential, key != next.credential { Credential.remove(key) }
             dismiss()

@@ -10,6 +10,7 @@ import { GuardNotes } from '@/components/ui/guard-notes';
 import { Screen, ScreenHeader } from '@/components/ui/screen';
 import { useWeakeningGate, WeakeningGateDialog } from '@/components/ui/weakening-gate';
 import { sendReport } from '@/features/feedback/reports';
+import { protectionStatusLabel } from '@/features/protection/setup-policy';
 import { getFeedPresentation } from '@/features/protection/feed-presentation';
 import { authorizeWeakening } from '@/features/protection/authorize-weakening';
 import { actionFailure, IDLE_ACTION, isReading, readValue, RUNNING_ACTION, type ActionState } from '@/features/protection/control-state';
@@ -37,7 +38,7 @@ export default function SettingsScreen() {
     ).finally(() => { busyRef.current = false; });
   };
   const statusKnown = Boolean(status?.available);
-  const protectionLabel = !statusKnown ? loading ? 'Checking' : 'Unavailable' : !status?.serviceEnabled ? 'Access needed' : status.protectionEnabled ? 'Running' : 'Paused';
+  const protectionLabel = status?.available ? protectionStatusLabel(status) : loading ? 'Checking' : 'Unavailable';
   const shortsDetection = !status?.available
     ? { detail: loading ? 'Reading the current status.' : 'Status unavailable', statusLabel: loading ? 'Checking' : 'Unavailable' }
     : { detail: `${status.detectionCount} detections recorded`, statusLabel: status.lastDetectionAt > 0 ? 'Found' : 'Waiting' };
@@ -62,7 +63,7 @@ export default function SettingsScreen() {
       <RowGroup>
         <Row label="Android access" detail="Needed to apply your rules. Tap to open Android settings." statusLabel={statusKnown ? status?.serviceEnabled ? 'Granted' : 'Needed' : loading ? 'Checking' : 'Unavailable'} tone={statusKnown && status?.serviceEnabled ? 'accent' : 'neutral'} disabled={disabled} onPress={() => runAction(openAccessibilitySettings)} />
         {status?.available ? <Row label="Notification access" detail="Optional Android Notification access supports Watch 1 video and can pause or stop playback when Zen Mode exits an app. Android can share all notifications with Zen Mode. Zen Mode processes media session information on this device and never saves or sends it." statusLabel={status.youtubeNotificationAccessGranted ? 'Granted' : 'Off'} tone={status.youtubeNotificationAccessGranted ? 'accent' : 'neutral'} disabled={disabled} onPress={() => runAction(openYouTubeNotificationSettings)} /> : null}
-        <Row label="Protection" detail={!statusKnown ? 'The current status could not be read.' : !status?.serviceEnabled ? 'Rules cannot run without Android access.' : status.protectionEnabled ? 'Applies configured rules. Feed status is shown below.' : 'Rules are saved but are not being applied.'} statusLabel={protectionLabel} tone={protectionLabel === 'Running' ? 'accent' : 'neutral'} />
+        <Row label="Protection" detail={!statusKnown ? 'The current status could not be read.' : !status?.serviceEnabled ? 'Rules cannot run without Android access.' : protectionLabel === 'Reconnecting' ? 'Android access is granted. Waiting for the service to reconnect.' : status.protectionEnabled ? 'Applies configured rules. Feed status is shown below.' : 'Rules are saved but are not being applied.'} statusLabel={protectionLabel} tone={protectionLabel === 'Running' ? 'accent' : 'neutral'} />
       </RowGroup>
       {statusKnown && !status?.serviceEnabled ? (
         <PrimaryButton title="Open Android settings" disabled={disabled} onPress={() => runAction(openAccessibilitySettings)} />

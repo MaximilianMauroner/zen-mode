@@ -28,6 +28,40 @@ class RuleDatabaseTest {
     } finally { db.close() }
   }
 
+  @Test fun earnedTimeRejectsCyclesInTheFinalGraphAndRollsBackTheBatch() {
+    val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), RuleDatabase::class.java)
+      .allowMainThreadQueries().build()
+    fun earn(name: String, habit: String, revision: Int = 1) =
+      AppPolicy(name, revision, earn = EarnRule(habit, 5, 1))
+    try {
+      val dao = db.rules()
+      val first = earn("a", "b")
+      dao.replace(listOf(first))
+      assertThrows(IllegalArgumentException::class.java) { dao.replace(listOf(earn("b", "a"))) }
+      assertThrows(IllegalArgumentException::class.java) {
+        dao.replace(listOf(earn("b", "c"), earn("c", "a")))
+      }
+      assertEquals(listOf(first), dao.read())
+      assertEquals(2, dao.replace(listOf(earn("b", "c"))).size)
+      // Reversing an edge and removing the old one together is valid in either order.
+      assertEquals(2, dao.replace(listOf(earn("b", "a", 2), AppPolicy("a", 2))).size)
+    } finally { db.close() }
+  }
+
+  @Test fun changedHabitCannotPointIntoAnExistingCycle() {
+    val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), RuleDatabase::class.java)
+      .allowMainThreadQueries().build()
+    fun earn(name: String, habit: String) = AppPolicy(name, 1, earn = EarnRule(habit, 5, 1))
+    try {
+      val dao = db.rules()
+      dao.importLegacy(listOf(earn("b", "c"), earn("c", "b")))
+      assertThrows(IllegalArgumentException::class.java) { dao.replace(listOf(earn("a", "b"))) }
+      assertEquals(2, dao.read().size)
+      dao.replace(listOf(AppPolicy("c", 2)))
+      assertEquals(3, dao.replace(listOf(earn("a", "b"))).size)
+    } finally { db.close() }
+  }
+
   @Test fun importKeepsCombinedRulesAndNeverReplaysADeletion() {
     val context = RuntimeEnvironment.getApplication()
     fun database() = Room.databaseBuilder(context, RuleDatabase::class.java, "restart.db")

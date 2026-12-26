@@ -187,7 +187,33 @@ class XServiceBehaviorTest {
     assertEquals(1L, homeStops())
   }
 
-  @Test fun `an unknown lockout stays unknown when a post is observed`() {
+  @Test fun `both Home breaks finish one hour after first recovery despite reconnects`() {
+    controller.destroy()
+    val store = HomeFeedStatusStore(context)
+    val start = SystemClock.elapsedRealtime()
+    val locked = HomeFeedRuntimeState(60_000L, start + 60_000L, capturedAtElapsedMs = start)
+    assertTrue(store.recordX(locked))
+    assertTrue(store.recordInstagram(locked))
+    Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 8)
+    connectService()
+    for (minutes in listOf(30L, 25L)) {
+      org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(minutes))
+      controller.destroy()
+      connectService()
+      for (status in listOf(store.x(), store.instagram())) {
+        assertEquals(start + 3_600_000L, status.blockedUntilElapsedMs)
+      }
+    }
+    org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(6))
+    controller.destroy()
+    connectService()
+    for (status in listOf(store.x(), store.instagram())) {
+      assertEquals(HomeFeedLockoutState.NONE, status.lockoutState)
+      assertEquals(0L, status.usedMs)
+    }
+  }
+
+  @Test fun `a recovery break survives a post observation`() {
     controller.destroy()
     HomeFeedStatusStore(context).recordX(
       HomeFeedRuntimeState(
@@ -205,8 +231,8 @@ class XServiceBehaviorTest {
     deliver(X)
     advanceSeconds(5)
 
-    assertEquals(HomeFeedLockoutState.UNKNOWN, storedHome().lockoutState)
-    assertEquals(HomeFeedUsageState.UNKNOWN, storedHome().usageState)
+    assertEquals(HomeFeedLockoutState.ACTIVE, storedHome().lockoutState)
+    assertEquals(HomeFeedUsageState.PAUSED, storedHome().usageState)
   }
 
   @Test fun `an X event cannot enforce a Home signature in a foreign root`() {

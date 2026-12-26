@@ -148,13 +148,24 @@ internal class WholeAppOwner(
    */
   fun trackForegroundApp(event: AccessibilityEvent): Boolean {
     confirmTaskbarVisitForeground()
-    if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || !isScreenInteractive) return false
-
-    var packageName = service.focusedApplication()?.packageName?.toString() ?: event.packageName?.toString() ?: return false
+    if (!isScreenInteractive) return false
+    var packageName = when (event.eventType) {
+      AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
+        service.focusedApplication()?.packageName?.toString() ?: event.packageName?.toString() ?: return false
+      AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+        // Split-screen focus can move without either activity changing state.
+        // Never infer that switch from the package that emitted the window event.
+        if (service.windows.count { it.isOrdinaryApp() } < 2) return false
+        val focused = service.focusedApplication()?.packageName?.toString() ?: return false
+        if (focused == service.packageName || focused == currentForegroundPackage) return false
+        focused
+      }
+      else -> return false
+    }
     if (closingPackage == packageName) return true
     closingPackage = null
     val blockedPackage = appRuleOverlay.requestedPackage()
-    if (blockedPackage != null) {
+    if (blockedPackage != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
       if (event.packageName?.toString() == service.packageName) return false
       // A keyboard or system window is not a switch away from the app under our overlay.
       packageName = foregroundAppPackage() ?: return false
@@ -191,7 +202,7 @@ internal class WholeAppOwner(
     val rollingRemaining = rollingLimits.enforcedRules()[packageName]?.let { rule ->
       rule.allowanceMinutes * 60_000L - rollingLimits.usedMs(packageName, nowWallMs)
     }
-    val earnedRemaining = earnedTime.enforcedRules()[packageName]?.takeIf {
+    val earnedRemaining = earnedTime.applicableRules()[packageName]?.takeIf {
       service.packageManager.getLaunchIntentForPackage(it.habitPackage) != null
     }?.let { earnedTime.balanceMs(packageName) }
     return listOfNotNull(
@@ -232,7 +243,7 @@ internal class WholeAppOwner(
         .put("dailyRule", appLimits.enforcedLimits().containsKey(packageName)).put("dailyBlocked", dailyAt != null)
         .put("rollingRule", rollingLimits.enforcedRules().containsKey(packageName)).put("rollingBlocked", rollingAt != null)
         .put("timedVisitRule", intentStore.enforcedIntents().containsKey(packageName))
-        .put("earnedTimeRule", earnedTime.enforcedRules().containsKey(packageName)))
+        .put("earnedTimeRule", earnedTime.applicableRules().containsKey(packageName)))
     }
     if (dailyAt == null) stats.reset(EnforcementReason.APP_LIMIT)
     if (rollingAt == null) stats.reset(EnforcementReason.ROLLING_LIMIT)
@@ -313,7 +324,7 @@ internal class WholeAppOwner(
    * launched leaves no way to earn, so the rule is not enforced until that app returns.
    */
   private fun enforceEarnedTime(packageName: String): Boolean {
-    val rule = earnedTime.enforcedRules()[packageName]
+    val rule = earnedTime.applicableRules()[packageName]
     val habitLaunch = rule?.let { service.packageManager.getLaunchIntentForPackage(it.habitPackage) }
     if (rule == null || habitLaunch == null || earnedTime.balanceMs(packageName) > 0L) {
       stats.reset(EnforcementReason.EARNED_TIME)
@@ -354,8 +365,15 @@ internal class WholeAppOwner(
     }
   }
 
+  private fun List<AccessibilityWindowInfo>.windowBehindCard(): AccessibilityWindowInfo? {
+    val target = if (appRuleOverlay.isShowing() && any {
+        it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && it.root?.packageName == service.packageName
+      }) appRuleOverlay.requestedPackage() else null
+    return foregroundWindow(target)
+  }
+
   private fun foregroundAppPackage(): String? =
-    service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root?.packageName?.toString()
+    service.windows.windowBehindCard()?.root?.packageName?.toString()
       ?: service.rootInActiveWindow?.packageName?.toString()?.takeIf { it != service.packageName }
 
   private fun pauseAppRuleUsage() {
@@ -384,7 +402,7 @@ internal class WholeAppOwner(
     if (!canEnforce()) return false
     if (!isScreenInteractive) return false
     if (appRuleOverlay.requestedPackage() == null) return true
-    val root = service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.root
+    val root = service.windows.windowBehindCard()?.root
       ?.takeIf { it.packageName?.toString() == packageName } ?: return false
     onRelease(packageName, root)
     closeAppRuleOverlay()
@@ -494,7 +512,7 @@ internal class WholeAppOwner(
     if (watchOneVideo && !YouTubeNotificationAccess.isGranted(service)) return
     if (appRuleOverlay.requestedPackage() != packageName || appRuleOverlay.mode != AppRuleOverlayMode.ASK) return
     val windows = service.windows
-    val appWindow = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+    val appWindow = windows.windowBehindCard()
     if (appWindow == null) {
       if (currentForegroundPackage != packageName || !taskbarOccludesApp(windows)) return
     } else if (appWindow.root?.packageName?.toString() != packageName) {
@@ -547,7 +565,7 @@ internal class WholeAppOwner(
   private fun confirmTaskbarVisitForeground() {
     val pending = taskbarVisitAwaitingForeground ?: return
     if (!isScreenInteractive) return
-    val foreground = service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+    val foreground = service.windows.foregroundWindow()
       ?.root?.packageName?.toString() ?: return
     taskbarVisitAwaitingForeground = null
     if (foreground != pending) return
@@ -600,8 +618,9 @@ internal class WholeAppOwner(
 
   private fun endSession(packageName: String): Boolean {
     val end = intentSessions.deadline(packageName) ?: return false
-    val lateness = (SystemClock.elapsedRealtime() - end).coerceAtLeast(0L)
-    intentStore.recordSessionEnd(packageName, appRuleWallClock() - lateness)
+    val now = SystemClock.elapsedRealtime()
+    val lateness = (now - end).coerceAtLeast(0L)
+    intentStore.recordSessionEnd(packageName, appRuleWallClock() - lateness, now - lateness)
     return intentSessions.end(packageName)
   }
 

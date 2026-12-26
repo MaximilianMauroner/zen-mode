@@ -24,7 +24,8 @@ internal class IntentAppStore(private val context: Context) {
   private val storedLastEnds = StoredJsonObject(preferences, KEY_LAST_ENDS, "visit ends")
 
   /** Package name to its intent rule. Entries in the old shape are skipped. */
-  fun enforcedIntents(): Map<String, IntentRule> = AppPolicies.effective(storedIntents.readOrNull()?.let(::parseIntents).orEmpty(), AppPolicy::visit)
+  fun legacyRules() = storedIntents.readOrNull()?.let(::parseIntents).orEmpty()
+  fun enforcedIntents(): Map<String, IntentRule> = AppPolicies.effective(legacyRules(), AppPolicy::visit)
 
   fun intentsOrThrow(): Map<String, IntentRule> = AppPolicies.effective(parseIntents(storedIntents.read()), AppPolicy::visit)
 
@@ -51,8 +52,8 @@ internal class IntentAppStore(private val context: Context) {
     val raw = storedIntents.read()
     if (raw.remove(packageName) == null) return
     preferences.edit().remove("visit_$packageName").putString(KEY_INTENTS, raw.toString()).apply()
-    val ends = lastEnds().toMutableMap()
-    if (ends.remove(packageName) != null) writeLastEnds(ends)
+    val ends = storedLastEnds.readOrNull() ?: return
+    if (ends.remove(packageName) != null) preferences.edit().putString(KEY_LAST_ENDS, ends.toString()).apply()
   }
 
   private val boot: Int get() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
@@ -84,7 +85,7 @@ internal class IntentAppStore(private val context: Context) {
       val remaining = if (boot >= 0 && value.optInt("boot", -1) == boot) value.optLong("elapsed") - elapsed
         else value.optLong("wall") - wall
       if (remaining <= 0 || value.optBoolean("video")) {
-        recordSessionEnd(name, wall + minOf(0L, remaining))
+        recordSessionEnd(name, wall + minOf(0L, remaining), elapsed + minOf(0L, remaining))
       } else {
         tracker.grantUntil(name, elapsed + minOf(remaining, rule.sessionMinutes * 60_000L), revision = value.optInt("revision", 1))
       }
@@ -92,28 +93,42 @@ internal class IntentAppStore(private val context: Context) {
   }
 
   /** Remembers when a visit for [packageName] ended, starting its downtime. */
-  fun recordSessionEnd(packageName: String, nowWallMs: Long) {
-    val ends = JSONObject(lastEnds() + (packageName to nowWallMs))
+  fun recordSessionEnd(packageName: String, nowWallMs: Long, elapsed: Long = android.os.SystemClock.elapsedRealtime()) {
+    val ends = storedLastEnds.readOrNull() ?: JSONObject()
+    ends.put(packageName, endRecord(nowWallMs, elapsed))
     preferences.edit().remove("visit_$packageName").putString(KEY_LAST_ENDS, ends.toString()).apply()
   }
 
+  private fun endRecord(wall: Long, elapsed: Long) =
+    JSONObject().put("wall", wall).put("elapsed", elapsed).put("boot", boot)
+
   /** Milliseconds until [packageName] can be asked for again, or zero. */
-  fun cooldownRemainingMs(packageName: String, nowWallMs: Long): Long {
+  fun cooldownRemainingMs(packageName: String, nowWallMs: Long, elapsed: Long = android.os.SystemClock.elapsedRealtime()): Long {
     val cooldownMs = (enforcedIntents()[packageName]?.cooldownMinutes ?: return 0) * 60_000L
     if (cooldownMs <= 0L) return 0L
-    val lastEnd = lastEnds()[packageName] ?: return 0L
-    return (lastEnd + cooldownMs - nowWallMs).coerceAtLeast(0L)
+    val ends = storedLastEnds.readOrNull() ?: return 0L
+    val record = ends.optJSONObject(packageName)
+    val age = if (boot >= 0 && record?.optInt("boot", -1) == boot && record.has("elapsed")) {
+      elapsed - record.getLong("elapsed")
+    } else {
+      // Old records contain just a wall timestamp. Anchor once on the current boot.
+      val wall = record?.optLong("wall") ?: ends.optLong(packageName)
+      if (wall <= 0L) return 0L
+      val since = (nowWallMs - wall).coerceAtLeast(0L)
+      if (boot >= 0) {
+        ends.put(packageName, endRecord(wall, elapsed - since))
+        preferences.edit().putString(KEY_LAST_ENDS, ends.toString()).apply()
+      }
+      since
+    }
+    return cooldownMs - age.coerceIn(0L, cooldownMs)
   }
 
-  private fun lastEnds(): Map<String, Long> {
-    val raw = storedLastEnds.readOrNull() ?: return emptyMap()
-    return raw.keys().asSequence().associateWith { raw.optLong(it, 0L) }.filterValues { it > 0L }
-  }
-
-  private fun writeLastEnds(values: Map<String, Long>) {
-    val next = JSONObject()
-    values.forEach { (key, value) -> next.put(key, value) }
-    preferences.edit().putString(KEY_LAST_ENDS, next.toString()).apply()
+  fun clearUsage(names: Set<String>) {
+    storedLastEnds.removePackages(names)
+    val edit = preferences.edit()
+    names.forEach { edit.remove("visit_$it") }
+    edit.apply()
   }
 
   companion object {

@@ -1,4 +1,5 @@
 import Foundation
+#if !PLAN_TESTS
 import FamilyControls
 import ManagedSettings
 import DeviceActivity
@@ -10,6 +11,8 @@ extension AuthorizationStatus {
     }
 }
 
+#endif
+
 struct Rule: Codable, Identifiable {
     let id: UUID
     let token: ApplicationToken
@@ -19,7 +22,9 @@ struct Rule: Codable, Identifiable {
     var blockedDay: Date?
     var visit: Visit?
 
+    #if !PLAN_TESTS
     var event: DeviceActivityEvent.Name { .init(id.uuidString) }
+    #endif
     func capped(_ now: Date) -> Bool {
         guard let day = blockedDay else { return false }
         return Calendar.current.isDate(day, inSameDayAs: now)
@@ -40,12 +45,39 @@ struct Plan: Codable {
     var credential: UUID?
     var hideShorts = false
 
+    var needsDailyMonitor: Bool { !rules.isEmpty }
+
+    func authorizeEdit(to next: Plan, changingLock: Bool, now: Date, verify: (UUID) throws -> Void) throws {
+        let weaker = rules.contains { old in
+            guard let rule = next.rules.first(where: { $0.token == old.token }) else { return true }
+            return old.cap < rule.cap || old.maximum < rule.maximum || old.rest > rule.rest
+        }
+        if parent || weaker || parent != next.parent || changingLock || (hideShorts && !next.hideShorts) {
+            if let until = lockedUntil, until > now { throw LockError.wait(until) }
+            if let key = credential { try verify(key) }
+        }
+    }
+
+    #if !PLAN_TESTS
     func apply(at now: Date) {
         let blocked = rules.filter { $0.capped(now) || $0.visit?.active(at: now) != true }
         ManagedSettingsStore().shield.applications = blocked.isEmpty ? nil : Set(blocked.map(\.token))
     }
+    #endif
 }
 
+enum LockError: LocalizedError {
+    case wait(Date), passcode, mismatch
+    var errorDescription: String? {
+        switch self {
+        case .wait(let date): "Settings are locked until " + date.formatted()
+        case .passcode: "Incorrect passcode."
+        case .mismatch: "Enter the same passcode twice, using at least six characters."
+        }
+    }
+}
+
+#if !PLAN_TESTS
 enum PlanError: LocalizedError {
     case storage, conflict, unavailable, authorization
     var errorDescription: String? {
@@ -125,3 +157,4 @@ enum Plans {
         }
     }
 }
+#endif

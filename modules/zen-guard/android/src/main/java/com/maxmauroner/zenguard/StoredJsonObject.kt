@@ -17,5 +17,12 @@ internal class StoredJsonObject(
     null
   }
 
+  fun removePackages(names: Set<String>) {
+    val values = readOrNull() ?: return
+    if (names.none(values::has)) return
+    names.forEach { values.remove(it) }
+    preferences.edit().putString(key, values.toString()).apply()
+  }
+
   fun read(): JSONObject = readOrNull() ?: throw IllegalStateException("The saved $description could not be read.")
 }

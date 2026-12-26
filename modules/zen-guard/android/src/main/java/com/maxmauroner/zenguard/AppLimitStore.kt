@@ -20,9 +20,10 @@ internal class AppLimitStore(context: Context) {
   private val storedUsage = StoredJsonObject(preferences, KEY_USAGE, "daily usage")
 
   /** Package name to daily budget in minutes. */
-  fun enforcedLimits(): Map<String, Int> = AppPolicies.effective(storedLimits.readOrNull()?.let(::parseLimits).orEmpty(), AppPolicy::daily)
+  fun legacyRules() = storedLimits.readOrNull()?.let(::parseLimits).orEmpty()
+  fun enforcedLimits(): Map<String, Int> = AppPolicies.effective(legacyRules(), AppPolicy::daily, ::hasPendingGuidedVisit)
 
-  fun limitsOrThrow(): Map<String, Int> = AppPolicies.effective(parseLimits(storedLimits.read()), AppPolicy::daily)
+  fun limitsOrThrow(): Map<String, Int> = AppPolicies.effective(parseLimits(storedLimits.read()), AppPolicy::daily, ::hasPendingGuidedVisit)
 
   private fun parseLimits(raw: JSONObject): Map<String, Int> =
     raw.keys().asSequence().associateWith { raw.optInt(it, 0) }.filterValues { it > 0 }
@@ -120,6 +121,11 @@ internal class AppLimitStore(context: Context) {
     val calendar = Calendar.getInstance(TimeZone.getDefault())
     calendar.timeInMillis = nowMs
     return calendar.get(Calendar.YEAR) * 1000 + calendar.get(Calendar.DAY_OF_YEAR)
+  }
+
+  fun clearUsage(names: Set<String>) {
+    storedUsage.removePackages(names)
+    StoredJsonObject(preferences, KEY_PREVIOUS_USAGE, "previous daily usage").removePackages(names)
   }
 
   companion object {

@@ -6,6 +6,14 @@ import org.json.JSONObject
 /** Every [habitMinutes] in [habitPackage] earns [rewardMinutes] in the guarded app. */
 internal data class EarnRule(val habitPackage: String, val habitMinutes: Int, val rewardMinutes: Int)
 
+/** The repeated package is the entry into a loop, or the starting app if it belongs to one. */
+internal fun habitCycleEntry(start: String, habitOf: (String) -> String?): String? {
+  val seen = mutableSetOf<String>()
+  var next = start
+  while (seen.add(next)) next = habitOf(next) ?: return null
+  return next
+}
+
 /**
  * Apps that stay closed until the user earns time in a habit app, for example
  * 30 minutes in a reading app for 5 minutes of a social app.
@@ -21,7 +29,11 @@ internal class EarnedTimeStore(context: Context) {
   private val storedBalances = StoredJsonObject(preferences, KEY_BALANCES, "earned time")
 
   /** Guarded package name to its rule. Malformed entries are skipped. */
-  fun enforcedRules(): Map<String, EarnRule> = AppPolicies.effective(storedRules.readOrNull()?.let(::parseRules).orEmpty(), AppPolicy::earn)
+  fun enforcedRules(): Map<String, EarnRule> {
+    val rules = AppPolicies.effective(storedRules.readOrNull()?.let(::parseRules).orEmpty(), AppPolicy::earn)
+    // Keep saved rules editable. Only suspend the mutually dependent members until repaired.
+    return rules.filterKeys { name -> habitCycleEntry(name) { rules[it]?.habitPackage } != name }
+  }
 
   fun rulesOrThrow(): Map<String, EarnRule> = AppPolicies.effective(parseRules(storedRules.read()), AppPolicy::earn)
 

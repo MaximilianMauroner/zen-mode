@@ -69,12 +69,8 @@ internal abstract class RuleDao {
     for (row in rows) {
       val habit = row.earn?.habitPackage ?: continue
       if (existing[row.packageName]?.earn?.habitPackage == habit) continue
-      // Only a new edge can create a cycle. Leave unrelated legacy cycles editable.
-      val seen = mutableSetOf<String>()
-      var next = habit
-      while (seen.add(next)) {
-        require(next != row.packageName) { "Choose a habit that does not depend on this app." }
-        next = proposed[next]?.earn?.habitPackage ?: break
+      require(habitCycleEntry(row.packageName) { proposed[it]?.earn?.habitPackage } == null) {
+        "Choose a habit whose rules do not lead to a cycle."
       }
     }
 

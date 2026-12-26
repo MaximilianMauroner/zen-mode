@@ -75,7 +75,7 @@ jobs:
         # The hosted runner has four cores. verify:native keeps lower limits for shared machines.
         run: pnpm run test:native --no-daemon --parallel --max-workers=4
       - name: Save Gradle caches
-        if: steps.gradle.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && steps.gradle.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: *gradle_paths

@@ -773,6 +773,36 @@ class AppRuleTimerServiceTest {
     assertNull(remainingTimeView())
   }
 
+  @Test fun `a burst of events reuses the decoded rolling history until time is banked`() {
+    ZenGuardPreferences(context).showRemainingTime = true
+    val history = wallNow() - 600_000L
+    RollingLimitStore(context).apply {
+      setRule(APP, 5, 60)
+      for (name in listOf(APP, OTHER_APP)) repeat(50) { addUsage(name, 1_000L, history + it * 1_000L) }
+    }
+    val rolling = wholeApp().privateField<RollingLimitStore>("rollingLimits")
+    fun events(): List<RollingEvent> = RollingLimitStore::class.java
+      .getDeclaredMethod("readEvents", String::class.java).apply { isAccessible = true }
+      .invoke(rolling, APP).let { @Suppress("UNCHECKED_CAST") (it as List<RollingEvent>) }
+    showAppWindows(APP)
+    windowEvent(APP)
+    assertEquals("4:10 left", remainingTimeView()?.text.toString())
+
+    val decoded = events()
+    repeat(20) { contentEvent(APP) }
+    assertTrue("a content event decoded the unchanged history again", decoded === events())
+
+    advance(Duration.ofSeconds(6))
+    contentEvent(APP)
+    assertTrue("no time was banked", events().sumOf { it.durationMs } in 54_000L..56_000L)
+    assertEquals("4:04 left", remainingTimeView()?.text.toString())
+
+    // Another store instance, as the settings screen uses, must reach the countdown too.
+    RollingLimitStore(context).addUsage(APP, 60_000L, wallNow())
+    contentEvent(APP)
+    assertEquals("3:04 left", remainingTimeView()?.text.toString())
+  }
+
   @Test fun `remaining time follows an observed Instagram Home feed and clears on an unknown surface`() {
     ZenGuardPreferences(context).apply {
       showRemainingTime = true

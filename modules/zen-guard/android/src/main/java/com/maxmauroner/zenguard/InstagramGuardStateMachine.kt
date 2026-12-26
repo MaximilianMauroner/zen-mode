@@ -324,6 +324,8 @@ internal class InstagramGuardStateMachine(
 
       reelsAllowedFromDm = true
       dmReelOpenedAt = input.nowMs
+      // The event that reveals the viewer can already be its settle on the shared Reel.
+      sharedReelPage = input.reelPagerRange?.takeIf { it.first == it.last }?.first
       return InstagramGuardAction.None
     }
 

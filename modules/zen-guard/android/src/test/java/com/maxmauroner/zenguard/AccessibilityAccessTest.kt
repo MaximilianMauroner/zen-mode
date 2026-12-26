@@ -60,14 +60,17 @@ class AccessibilityAccessTest {
     val original = Robolectric.buildService(ZenGuardAccessibilityService::class.java).create()
     setEnabled(true)
     connect(original.get())
+    assertTrue(AccessibilityAccess.isReady())
     val disconnectedAt = ShadowSystem.currentTimeMillis()
     original.destroy()
 
     ShadowSystemClock.advanceBy(Duration.ofSeconds(61))
+    assertTrue(!AccessibilityAccess.isReady())
     assertEquals(AccessibilityAccess.Status(true, null), AccessibilityAccess.read(context))
     val replacement = Robolectric.buildService(ZenGuardAccessibilityService::class.java).create()
     try {
       connect(replacement.get())
+      assertTrue(AccessibilityAccess.isReady())
       assertEquals(
         AccessibilityAccess.Status(true, AccessibilityAccess.OffPeriod(disconnectedAt, ShadowSystem.currentTimeMillis())),
         AccessibilityAccess.read(context),
@@ -107,6 +110,7 @@ class AccessibilityAccessTest {
       ShadowSystemClock.advanceBy(Duration.ofSeconds(61))
       setEnabled(true)
       connect(replacement.get())
+      assertTrue(AccessibilityAccess.isReady())
       assertEquals(
         AccessibilityAccess.Status(true, AccessibilityAccess.OffPeriod(lastHeartbeat, ShadowSystem.currentTimeMillis())),
         AccessibilityAccess.read(context),

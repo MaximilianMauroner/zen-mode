@@ -43,6 +43,7 @@ const STORE_DISCLOSED_BY = {
   zen_guard_home_feed_status: 'feed usage and lockout timing',
   zen_guard_intent_apps: 'intent-question',
   zen_guard_rolling_limits: 'rolling timestamp slices',
+  zen_rule_backup: 'recovery copy of app rules and removal records',
   x_diagnostics: 'diagnostic recording',
 };
 

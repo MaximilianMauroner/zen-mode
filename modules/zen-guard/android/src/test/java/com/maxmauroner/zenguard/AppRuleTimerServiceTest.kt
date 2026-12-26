@@ -176,6 +176,54 @@ class AppRuleTimerServiceTest {
     assertEquals(EndScreen.FOCUS, ZenGuardPreferences(context).endScreen)
   }
 
+  @Test fun `a failed Room read honors deletions and retries without opening settings`() = verifyRoomRetry(true)
+
+  @Test fun `a damaged backup never resurrects legacy rules and recovery inspects live focus`() = verifyRoomRetry(false)
+
+  private fun verifyRoomRetry(validBackup: Boolean) {
+    fun field(name: String) = AppPolicies::class.java.getDeclaredField(name).apply { isAccessible = true }
+    val worker = field("worker").get(AppPolicies) as java.util.concurrent.ExecutorService
+    val daily = AppLimitStore(context)
+    daily.setLimit(OTHER_APP, 1)
+    daily.setLimit("pending.app", 7, guidedVisitPending = true)
+    worker.submit {
+      AppPolicies.replace(context, """[
+        {"packageName":"$OTHER_APP","revision":1,"rule":null},
+        {"packageName":"$APP","revision":0,"rule":{"mode":"visit","sessionMinutes":5,"cooldownMinutes":1}}
+      ]""")
+    }.get()
+    val db = field("database").get(AppPolicies) as RuleDatabase
+    try {
+      if (!validBackup) {
+        context.getSharedPreferences("zen_rule_backup", Context.MODE_PRIVATE).edit().putString("rows", "[]").commit()
+      }
+      val sql = db.openHelper.writableDatabase
+      sql.execSQL("ALTER TABLE AppPolicy RENAME TO temporarily_missing")
+      field("snapshot").set(AppPolicies, null)
+      showAppWindows(APP)
+      controller.get().javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(controller.get())
+      worker.submit {}.get()
+      advance(Duration.ofMillis(50))
+      assertNull(daily.enforcedLimits()[OTHER_APP])
+      assertEquals(7, daily.enforcedLimits()["pending.app"])
+      assertEquals(if (validBackup) APP else null, overlay().requestedPackage())
+      assertNull(field("snapshot").get(AppPolicies))
+      assertFalse(AccessibilityAccess.isReady())
+
+      sql.execSQL("ALTER TABLE temporarily_missing RENAME TO AppPolicy")
+      advance(Duration.ofSeconds(3))
+      worker.submit {}.get()
+      advance(Duration.ofMillis(50))
+      assertEquals(2, AppPolicies.revisions()[OTHER_APP])
+      assertTrue(AccessibilityAccess.isReady())
+      assertEquals(APP, overlay().requestedPackage())
+    } finally {
+      db.close()
+      field("snapshot").set(AppPolicies, null)
+      field("database").set(AppPolicies, null)
+    }
+  }
+
   @Test fun `daily limit shows the kids card`() {
     ZenGuardPreferences(context).endScreen = EndScreen.KIDS
     AppLimitStore(context).apply { setLimit(APP, 1); addUsage(APP, 60_000L, wallNow()) }
@@ -1703,6 +1751,20 @@ class AppRuleTimerServiceTest {
     advance(Duration.ofMinutes(10))
     openApp(APP)
     assertEquals(AppRuleOverlayMode.ASK, overlay().mode)
+  }
+
+  @Test fun `X starts counting immediately after a visit is granted during Room recovery`() {
+    val x = "com.twitter.android"
+    ZenGuardPreferences(context).useAllOfX()
+    IntentAppStore(context).setIntent(x, 5, 0)
+    openApp(x)
+    ReflectionHelpers.setField(controller.get(), "rulesReady", false)
+    showOverlayWindow(x)
+    views().filterIsInstance<Button>().single { it.text.startsWith("5 min · until") }.performClick()
+    showAppWindows(x)
+    advance(Duration.ofMillis(50))
+    val owner = controller.get().privateField<XOwner>("x")
+    assertTrue(owner.remainingTimeMs(SystemClock.elapsedRealtime()) != null)
   }
 
   @Test fun `a five minute X break takes precedence over offering a second timed visit`() {

@@ -21,7 +21,8 @@ internal class EarnedTimeStore(context: Context) {
   private val storedBalances = StoredJsonObject(preferences, KEY_BALANCES, "earned time")
 
   /** Guarded package name to its rule. Malformed entries are skipped. */
-  fun enforcedRules(): Map<String, EarnRule> = AppPolicies.effective(storedRules.readOrNull()?.let(::parseRules).orEmpty(), AppPolicy::earn)
+  fun legacyRules() = storedRules.readOrNull()?.let(::parseRules).orEmpty()
+  fun enforcedRules(): Map<String, EarnRule> = AppPolicies.effective(legacyRules(), AppPolicy::earn)
 
   fun rulesOrThrow(): Map<String, EarnRule> = AppPolicies.effective(parseRules(storedRules.read()), AppPolicy::earn)
 

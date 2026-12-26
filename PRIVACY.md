@@ -66,7 +66,8 @@ Expo SecureStore holds the lock, setup completion and the latest
 setup draft. The draft excludes passcodes. The lock records whether a
 parent controls edits, a time limit or salted passcode verifier, and failed
 attempts. Android keeps edited app rules and their revisions in a private
-Room database. SharedPreferences holds older rules, confirmed usage,
+Room database. SharedPreferences holds a recovery copy of app rules and
+removal records, older rules, confirmed usage,
 boot identifiers, visit deadlines and other guard state. Active enforcement
 also uses memory while the Accessibility service runs.
 

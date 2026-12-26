@@ -10,6 +10,10 @@ internal object AccessibilityAccess {
   data class OffPeriod(val since: Long, val through: Long)
   data class Status(val enabled: Boolean, val offPeriod: OffPeriod?)
 
+  @Volatile private var active = java.lang.ref.WeakReference<ZenGuardAccessibilityService>(null)
+
+  fun isReady(): Boolean = active.get()?.rulesReady == true
+
   private enum class Lifecycle { CHECK, CONNECTED, DISCONNECTED }
 
   fun isEnabled(context: Context): Boolean {
@@ -73,10 +77,12 @@ internal object AccessibilityAccess {
   fun read(context: Context) = record(context, Lifecycle.CHECK)
 
   fun connected(context: Context) {
+    if (context is ZenGuardAccessibilityService) active = java.lang.ref.WeakReference(context)
     record(context, Lifecycle.CONNECTED)
   }
 
   fun disconnected(context: Context) {
+    if (active.get() === context) active.clear()
     record(context, Lifecycle.DISCONNECTED)
   }
 

@@ -35,6 +35,7 @@ class ZenGuardModule : Module() {
         "showRemainingTime" to preferences.showRemainingTime,
         "available" to true,
         "serviceEnabled" to access.enabled,
+        "serviceReady" to (access.enabled && AccessibilityAccess.isReady()),
         "serviceDisabledAt" to access.offPeriod?.since?.toDouble(),
         "serviceDisabledThrough" to access.offPeriod?.through?.toDouble(),
         "currentConsent" to preferences.hasCurrentConsent,

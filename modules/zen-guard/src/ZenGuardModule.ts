@@ -114,6 +114,7 @@ export type EarnRule = InstalledApp & {
   habitMinutes: number;
   rewardMinutes: number;
   balanceMs: number;
+  suspendedByCycle: boolean;
 };
 
 declare class ZenGuardModule extends NativeModule<{}> {

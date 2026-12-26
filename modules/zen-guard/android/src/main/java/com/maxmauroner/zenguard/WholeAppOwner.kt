@@ -191,7 +191,7 @@ internal class WholeAppOwner(
     val rollingRemaining = rollingLimits.enforcedRules()[packageName]?.let { rule ->
       rule.allowanceMinutes * 60_000L - rollingLimits.usedMs(packageName, nowWallMs)
     }
-    val earnedRemaining = earnedTime.enforcedRules()[packageName]?.takeIf {
+    val earnedRemaining = earnedTime.applicableRules()[packageName]?.takeIf {
       service.packageManager.getLaunchIntentForPackage(it.habitPackage) != null
     }?.let { earnedTime.balanceMs(packageName) }
     return listOfNotNull(
@@ -232,7 +232,7 @@ internal class WholeAppOwner(
         .put("dailyRule", appLimits.enforcedLimits().containsKey(packageName)).put("dailyBlocked", dailyAt != null)
         .put("rollingRule", rollingLimits.enforcedRules().containsKey(packageName)).put("rollingBlocked", rollingAt != null)
         .put("timedVisitRule", intentStore.enforcedIntents().containsKey(packageName))
-        .put("earnedTimeRule", earnedTime.enforcedRules().containsKey(packageName)))
+        .put("earnedTimeRule", earnedTime.applicableRules().containsKey(packageName)))
     }
     if (dailyAt == null) stats.reset(EnforcementReason.APP_LIMIT)
     if (rollingAt == null) stats.reset(EnforcementReason.ROLLING_LIMIT)
@@ -313,7 +313,7 @@ internal class WholeAppOwner(
    * launched leaves no way to earn, so the rule is not enforced until that app returns.
    */
   private fun enforceEarnedTime(packageName: String): Boolean {
-    val rule = earnedTime.enforcedRules()[packageName]
+    val rule = earnedTime.applicableRules()[packageName]
     val habitLaunch = rule?.let { service.packageManager.getLaunchIntentForPackage(it.habitPackage) }
     if (rule == null || habitLaunch == null || earnedTime.balanceMs(packageName) > 0L) {
       stats.reset(EnforcementReason.EARNED_TIME)

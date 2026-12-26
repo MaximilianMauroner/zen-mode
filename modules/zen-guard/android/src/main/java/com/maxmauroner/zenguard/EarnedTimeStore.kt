@@ -6,6 +6,17 @@ import org.json.JSONObject
 /** Every [habitMinutes] in [habitPackage] earns [rewardMinutes] in the guarded app. */
 internal data class EarnRule(val habitPackage: String, val habitMinutes: Int, val rewardMinutes: Int)
 
+/** The repeated package is the entry into a loop, or the starting app if it belongs to one. */
+internal fun habitCycleEntry(start: String, habitOf: (String) -> String?): String? {
+  val seen = mutableSetOf<String>()
+  var next = start
+  while (seen.add(next)) next = habitOf(next) ?: return null
+  return next
+}
+
+internal fun Map<String, EarnRule>.suspendedByCycle(name: String): Boolean =
+  habitCycleEntry(name) { this[it]?.habitPackage } == name
+
 /**
  * Apps that stay closed until the user earns time in a habit app, for example
  * 30 minutes in a reading app for 5 minutes of a social app.
@@ -33,6 +44,12 @@ internal class EarnedTimeStore(context: Context) {
       if (!isValidRule(packageName, rule)) return@mapNotNull null
       packageName to rule
     }.toMap()
+
+  /** Leave circular rules editable but suspend the mutually dependent members until repaired. */
+  fun applicableRules(): Map<String, EarnRule> {
+    val rules = enforcedRules()
+    return rules.filterKeys { name -> !rules.suspendedByCycle(name) }
+  }
 
   /** Saving over an existing rule keeps the time already earned. */
   fun setRule(packageName: String, rule: EarnRule) {
@@ -62,7 +79,7 @@ internal class EarnedTimeStore(context: Context) {
     if (durationMs <= 0L) return
     val balances = balances()
     var changed = false
-    enforcedRules().forEach { (guarded, rule) ->
+    applicableRules().forEach { (guarded, rule) ->
       val delta = when (packageName) {
         rule.habitPackage -> durationMs * rule.rewardMinutes / rule.habitMinutes
         guarded -> -durationMs

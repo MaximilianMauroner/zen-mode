@@ -34,4 +34,5 @@ if (!existsSync(join(android, 'gradlew'))) {
 // Gradle accepts `--tests` only on a single variant's test task, not on the aggregate `test` task.
 const args = process.argv.slice(2);
 const task = args.includes('--tests') ? ':zen-guard:testDebugUnitTest' : ':zen-guard:test';
-run(process.platform === 'win32' ? 'gradlew.bat' : './gradlew', [task, ...args], android);
+// Reuse compile outputs from other checkouts. build.gradle keeps test results out of the cache.
+run(process.platform === 'win32' ? 'gradlew.bat' : './gradlew', [task, '--build-cache', ...args], android);

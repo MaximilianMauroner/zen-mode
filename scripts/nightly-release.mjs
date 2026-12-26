@@ -87,7 +87,7 @@ async function checks() {
     Object.assign(process.env, preflightRelease(root));
     run('pnpm', ['install', '--frozen-lockfile']);
     run('pnpm', ['test']);
-    run('pnpm', ['run', 'test:nightly']);
+    run('pnpm', ['run', 'test:nightly-ledger']);
     run('pnpm', ['run', 'lint']);
     run('pnpm', ['exec', 'tsc', '--noEmit']);
     run('pnpm', ['exec', 'expo', 'export', '--platform', 'web', '--max-workers', '2']);

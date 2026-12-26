@@ -215,7 +215,7 @@ installed through Play with its app-signing certificate.
 
 ```sh
 pnpm test
-pnpm run test:nightly
+pnpm run test:nightly-ledger
 pnpm exec tsc --noEmit
 pnpm run lint
 pnpm exec expo export --platform web

@@ -4,17 +4,42 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class XGuardStateMachineTest {
-  @Test fun `Home time only comes back after a finished break, whatever is opened in between`() {
+  @Test fun `hopping out of Home and back never refills the time`() {
     for (detour in XSurface.entries - XSurface.HOME) {
       val guard = XGuardStateMachine()
       val settings = XSettings(homeAllowanceMs = 300_000L)
       guard.next(XSurface.HOME, 0L, settings)
       guard.next(XSurface.HOME, 200_000L, settings)
       guard.next(detour, 200_001L, settings)
-      // The person can stay away for as long as they like.
-      guard.next(XSurface.HOME, 900_000L, settings)
-      assertEquals(detour.name, XAction.HOME_BREAK, guard.next(XSurface.HOME, 1_000_000L, settings))
+      // Back just short of an hour later, having looked at other screens on the way.
+      guard.next(detour, 3_000_000L, settings)
+      guard.next(XSurface.HOME, 3_800_000L, settings)
+      assertEquals(detour.name, XAction.HOME_BREAK, guard.next(XSurface.HOME, 3_900_000L, settings))
     }
+  }
+
+  @Test fun `an hour away refills the time, with and without all of X`() {
+    for (allScreens in listOf(false, true)) {
+      val guard = XGuardStateMachine()
+      val settings = XSettings(allScreens = allScreens, homeAllowanceMs = 300_000L)
+      guard.next(XSurface.HOME, 0L, settings)
+      guard.next(XSurface.HOME, 200_000L, settings)
+      guard.pause(200_000L, settings)
+      assertEquals(200_000L, guard.homeRuntimeState(3_799_999L).usedMs)
+      assertEquals(0L, guard.homeRuntimeState(3_800_000L).usedMs)
+    }
+  }
+
+  @Test fun `a restart starts the hour over instead of guessing how long it was`() {
+    val settings = XSettings(homeAllowanceMs = 300_000L)
+    val before = XGuardStateMachine()
+    before.next(XSurface.HOME, 0L, settings)
+    before.next(XSurface.HOME, 200_000L, settings)
+    val restored = XGuardStateMachine()
+    restored.restore(before.homeRuntimeState(200_000L), 10_000_000L)
+
+    assertEquals(200_000L, restored.homeRuntimeState(13_599_999L).usedMs)
+    assertEquals(0L, restored.homeRuntimeState(13_600_000L).usedMs)
   }
 
   @Test fun `navigation cannot grant more X time and breaks take priority over a video swipe`() {

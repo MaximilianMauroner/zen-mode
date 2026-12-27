@@ -37,10 +37,15 @@ internal class XGuardStateMachine {
   private var homeObservationRequired = false
   private var storageUnavailable = false
   private var lastVideoExitAt: Long? = null
+  /** When counting last stopped. A rest as long as a break gives the allowance back. */
+  private var restingSinceMs: Long? = null
+  private var restMs = XSettings().homeLockoutMs
 
   fun next(surface: XSurface, nowMs: Long, settings: XSettings, videoPagerAdvanced: Boolean = false): XAction {
     val now = nowMs.coerceIn(0L, HOME_FEED_MAX_SAFE_TIMESTAMP_MS)
+    restMs = settings.homeLockoutMs
     normalizeExpiredLockout(now)
+    normalizeRest(now)
 
     val counts = settings.allScreens || surface == XSurface.HOME
     if (!counts && surface == XSurface.UNKNOWN) {
@@ -55,7 +60,7 @@ internal class XGuardStateMachine {
       unknownLockoutSinceMs = null
       homeObservationRequired = false
     } else if (!counts) {
-      // Leaving Home pauses the allowance. Only a finished break gives it back.
+      // Leaving Home pauses the allowance. Hopping out and back does not refill it.
       pause(now, settings)
       if (!storageUnavailable) homeObservationRequired = false
     }
@@ -127,6 +132,7 @@ internal class XGuardStateMachine {
     unknownLockoutSinceMs = null
     homeObservationRequired = false
     lastVideoExitAt = null
+    restingSinceMs = null
   }
 
   /**
@@ -156,6 +162,8 @@ internal class XGuardStateMachine {
     // Never restore the active timestamp. This is the core service-gap boundary.
     lastHomeAt = null
     lastVideoExitAt = null
+    // When counting stopped is not stored, so the rest starts over.
+    restingSinceMs = nowMs.coerceIn(0L, HOME_FEED_MAX_SAFE_TIMESTAMP_MS)
   }
 
   fun markStorageUnavailable() {
@@ -184,6 +192,7 @@ internal class XGuardStateMachine {
   fun homeRuntimeState(nowMs: Long): HomeFeedRuntimeState {
     val now = nowMs.coerceIn(0L, HOME_FEED_MAX_SAFE_TIMESTAMP_MS)
     normalizeExpiredLockout(now)
+    normalizeRest(now)
     val pendingMs = if (
       !storageUnavailable &&
       homeLockoutState == HomeFeedLockoutState.NONE &&
@@ -212,7 +221,16 @@ internal class XGuardStateMachine {
   private fun chargeHomeTime(nowMs: Long): Long {
     val chargedMs = lastHomeAt?.let { elapsedMsSince(nowMs, it) } ?: 0L
     homeElapsedMs = saturatingUsageAdd(homeElapsedMs, chargedMs)
+    if (lastHomeAt != null) restingSinceMs = nowMs
     return chargedMs
+  }
+
+  private fun normalizeRest(nowMs: Long) {
+    val since = restingSinceMs ?: return
+    if (lastHomeAt != null || storageUnavailable || homeLockoutState != HomeFeedLockoutState.NONE) return
+    if (elapsedMsSince(nowMs, since) < restMs) return
+    homeElapsedMs = 0L
+    restingSinceMs = null
   }
 
   /**
@@ -250,6 +268,7 @@ internal class XGuardStateMachine {
   private fun resetHomeSession() {
     homeElapsedMs = 0L
     lastHomeAt = null
+    restingSinceMs = null
   }
 }
 

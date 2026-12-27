@@ -26,6 +26,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -45,6 +46,8 @@ import org.json.JSONObject
 class InstagramConnectionServiceTest {
   private lateinit var context: Context
   private lateinit var controller: ServiceController<ZenGuardAccessibilityService>
+
+  @get:Rule val tallyDay = SameDayTallyRule()
 
   @Before fun setUp() {
     context = RuntimeEnvironment.getApplication()

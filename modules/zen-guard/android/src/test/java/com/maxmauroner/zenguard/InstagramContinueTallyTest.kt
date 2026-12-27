@@ -15,6 +15,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -34,6 +35,8 @@ import org.robolectric.shadows.ShadowWindowManagerImpl
 class InstagramContinueTallyTest {
   private lateinit var context: Context
   private lateinit var controller: ServiceController<ZenGuardAccessibilityService>
+
+  @get:Rule val tallyDay = SameDayTallyRule()
 
   @Before fun setUp() {
     context = RuntimeEnvironment.getApplication()

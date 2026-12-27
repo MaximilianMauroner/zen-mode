@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
 import { PrimaryButton, SecondaryButton } from './button';
@@ -16,7 +17,7 @@ import { useWeakeningGate, WeakeningGateDialog } from './weakening-gate';
 import { getXDrawerGuidance } from '@/features/protection/x-drawer-guidance';
 import { hasAllRequiredXSignals } from '@/features/protection/x-readiness';
 import { getYouTubeDrawerGuidance, hasAllRequiredYouTubeSignals } from '@/features/protection/youtube-readiness';
-import { getSupportedAppAvailability, type SupportedAppKey } from '@/features/protection/target-availability';
+import { getSupportedAppAvailability, SUPPORTED_APPS, type SupportedAppKey } from '@/features/protection/target-availability';
 import { getFeedDrawerTargetPresentation } from '@/features/protection/feed-drawer-presentation';
 import { getZenGuardStatus, openInstagram, setInstagramObservationMode, setInstagramSettings, openX, openYouTube, enableAllXScreens, setObservationMode, setYouTubeSettings, setXObservationMode, setXSettings, type ZenGuardStatus } from '@/features/protection/native';
 
@@ -88,6 +89,12 @@ export function FeedControlsDrawer({ feed, onClose }: Props) {
     });
   });
   const close = () => { if (!inFlight.current) onClose(); };
+  const editAppLimits = () => {
+    const app = SUPPORTED_APPS.find((candidate) => candidate.key === targetApp);
+    if (!app || inFlight.current) return;
+    onClose();
+    router.navigate({ pathname: '/limits', params: { target: app.packageName, label: app.label } });
+  };
   const result = getFeedPresentation(status, isX ? 'xVideos' : 'shorts');
   const homeTime = isInstagram ? getHomeFeedTimeLabel(status, 'instagram') : isX ? getHomeFeedTimeLabel(status, 'x') : null;
 
@@ -155,6 +162,7 @@ export function FeedControlsDrawer({ feed, onClose }: Props) {
             {targetPresentation.showOpener ? (
               <SecondaryButton className="mt-5" title={isInstagram ? 'Open Instagram to check' : isX ? 'Open X to check' : 'Open YouTube to check'} disabled={disabled} onPress={() => run(async () => { if (isInstagram) await openInstagram(); else if (isX) await openX(); else await openYouTube(); })} />
             ) : null}
+            {Platform.OS === 'android' && targetAvailability !== 'absent' ? <SecondaryButton className="mt-3" title="Edit app limits" disabled={busy} onPress={editAppLimits} /> : null}
             <GuardNotes reads={[read]} action={action} className="mt-5" />
           </ScrollView>
         </SafeAreaView>

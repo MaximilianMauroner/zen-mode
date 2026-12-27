@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
-import { Platform, RefreshControl, Text, View } from 'react-native';
+import { RefreshControl, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Clapperboard, Globe2, House, LockKeyhole, Play } from 'lucide-react-native';
+import { AppWindow, Clapperboard, Globe2, House, LockKeyhole, Play } from 'lucide-react-native';
 
 import { AdultSiteControlsDrawer } from '@/components/ui/adult-site-controls-drawer';
 import { FeedControlsDrawer, type FeedDrawer } from '@/components/ui/feed-controls-drawer';
@@ -9,14 +9,13 @@ import { PrimaryButton, SecondaryButton } from '@/components/ui/button';
 import { GuardNotes } from '@/components/ui/guard-notes';
 import { TopTabs } from 'expo-router/js-top-tabs';
 import { Card, Row, RowGroup } from '@/components/ui/card';
-import { Today } from '@/components/ui/today';
 import { Screen } from '@/components/ui/screen';
 import { useWeakeningGate, WeakeningGateDialog } from '@/components/ui/weakening-gate';
 import { authorizeWeakening } from '@/features/protection/authorize-weakening';
 import { formatRemaining, readLockState, type LockState } from '@/features/protection/lock';
-import { getFeedPresentation } from '@/features/protection/feed-presentation';
 import { getFeedStatus, getFeedStatusDetail } from '@/features/protection/feed-status';
-import { getHomeFeedTimeLabel } from '@/features/protection/home-feed-time';
+import { getTodayRows } from '@/features/protection/today-rows';
+import { useTodaySnapshot } from '@/features/protection/use-today-snapshot';
 import { getOverviewAction, getProtectionOffNotice } from '@/features/protection/overview-actions';
 import { getAdultSitePresentation } from '@/features/protection/adult-site-presentation';
 import { actionFailure, IDLE_ACTION, isReading, readValue, RUNNING_ACTION, type ActionState, type ReadState } from '@/features/protection/control-state';
@@ -25,6 +24,8 @@ import { hasCompletedSetup } from '@/features/protection/setup';
 import { shouldShowCustomizePrompt } from '@/features/protection/setup-policy';
 import { acknowledgeServiceDisabled, openAccessibilitySettings, openBrowserCheck, openInstagram, openYouTube, setInstagramObservationMode, setNativeProtectionEnabled, setObservationMode } from '@/features/protection/native';
 import { colors } from '@/theme/colors';
+
+const APP_ICONS = { youtube: Play, instagram: Clapperboard, x: House };
 
 export default function TodayScreen() {
   const { setup } = useLocalSearchParams<{ setup?: string }>();
@@ -40,6 +41,7 @@ export default function TodayScreen() {
   const busy = action.kind === 'running';
   const busyRef = useRef(false);
   const gate = useWeakeningGate();
+  const budgets = useTodaySnapshot();
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -76,8 +78,7 @@ export default function TodayScreen() {
   const state = getFeedStatus(status);
   const editable = Boolean(status?.available) && !loading && !busy;
   const adultSites = getAdultSitePresentation(status, loading);
-  const instagramHomeTime = getHomeFeedTimeLabel(status, 'instagram');
-  const xHomeTime = getHomeFeedTimeLabel(status, 'x');
+  const rows = getTodayRows(status, budgets.snapshot, loading);
   const offNotice = readValue(setupRead) ? getProtectionOffNotice(status) : null;
 
   const nextAction = (() => {
@@ -96,14 +97,15 @@ export default function TodayScreen() {
   })();
 
   return (
-    <Screen wide edges={[]} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { if (!busy) void refresh(); }} tintColor={colors.accent} />}>
+    <Screen wide edges={[]} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { if (!busy) { void refresh(); void budgets.refresh(); } }} tintColor={colors.accent} />}>
       <TopTabs.Screen options={{ swipeEnabled: !busy && drawer === null && !siteDrawerOpen }} />
 
       {shouldShowCustomizePrompt(setup, status) ? <Card emphasis>
         <Text accessibilityRole="header" className="text-item font-semibold text-copy">Choose your rules</Text>
         <Text className="mt-1 text-support text-muted">Open YouTube, Instagram, X, and Sites below to review their starting values. Protection is paused until you decide to resume it.</Text>
       </Card> : null}
-      {status ? <Text accessibilityLiveRegion="polite" className="text-body text-muted">{getFeedStatusDetail(status)}</Text> : null}
+      {/* The header already says so when protection is active. */}
+      {status && state !== 'active' ? <Text accessibilityLiveRegion="polite" className="text-body text-muted">{getFeedStatusDetail(status)}</Text> : null}
       {offNotice ? (
         <Card className="gap-2">
           <Text accessibilityRole="header" className="text-item font-semibold text-copy">Protection was off</Text>
@@ -126,13 +128,18 @@ export default function TodayScreen() {
       <GuardNotes reads={[statusRead, setupRead]} action={action} />
       <WeakeningGateDialog gate={gate} />
 
-      {Platform.OS === 'android' && status ? <Today status={status} onFeed={setDrawer} /> : null}
+      {budgets.failed ? <SecondaryButton title="App time unavailable. Try again" onPress={() => void budgets.refresh()} /> : null}
       <RowGroup>
-        {Platform.OS !== 'android' ? <>
-        <Row icon={Play} label="YouTube" detail={`Home: ${getFeedPresentation(status, 'youtubeHome', loading).statusLabel} · Shorts: ${getFeedPresentation(status, 'shorts', loading).statusLabel}`} onPress={() => setDrawer('youtube')} disabled={!editable} />
-        <Row icon={Clapperboard} label="Instagram" detail={`Reels: ${getFeedPresentation(status, 'reels', loading).statusLabel} · Home: ${instagramHomeTime ?? getFeedPresentation(status, 'home', loading).statusLabel} · Explore: ${getFeedPresentation(status, 'explore', loading).statusLabel}`} onPress={() => setDrawer('instagram')} disabled={!editable} />
-        <Row icon={House} label="X" detail={`${status?.allOfX ? 'All screens' : 'Home'}: ${xHomeTime ?? getFeedPresentation(status, 'xHome', loading).statusLabel} · Videos: ${getFeedPresentation(status, 'xVideos', loading).statusLabel}`} onPress={() => setDrawer('x')} disabled={!editable} />
-        </> : null}
+        {rows.map(({ packageName, label, key, time, feeds }) => (
+          <Row
+            key={packageName}
+            icon={key ? APP_ICONS[key] : AppWindow}
+            label={label}
+            detail={[time, feeds].filter(Boolean).join('\n')}
+            disabled={key ? !editable : false}
+            onPress={() => key ? setDrawer(key) : router.navigate({ pathname: '/limits', params: { target: packageName, label } })}
+          />
+        ))}
         <Row
           icon={Globe2}
           label="Sites"

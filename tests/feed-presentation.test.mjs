@@ -82,3 +82,7 @@ test('an unobserved X feed still reports the blocker that outranks it', () => {
   assert.equal(getFeedPresentation({ ...videosPending, protectionEnabled: false }, 'xVideos').statusLabel, 'Not running');
   assert.equal(getFeedPresentation({ ...videosPending, xObservationMode: true }, 'xVideos').statusLabel, 'Set up');
 });
+
+test('the Reels text names what starts the wait', () => {
+  assert.match(getFeedPresentation(active, 'reels').detail, /from a message.*Swipe on: wait 15s.*Other ways into Reels are closed/);
+});

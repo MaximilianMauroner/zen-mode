@@ -13,7 +13,7 @@ export function getHomeFeedTimeLabel(status: ZenGuardStatus | null, feed: HomeFe
   // A feed that is not enforcing has no allowance to report.
   if (feed === 'x' && ((status.xObservationMode && !status.allOfX) || getXFeedReadiness(status, 'home') !== 'ready')) return null;
   if (feed === 'x' && status.xHomeUsageState === 'unknown') {
-    if (!status.allOfX || !status.xHomeUsedMs) return 'Time unavailable';
+    if (!status.xHomeUsedMs) return 'Time unavailable';
     return 'Last confirmed ' + clock(status.xHomeMinutes * 60000 - status.xHomeUsedMs) + ' left';
   }
   if (feed === 'instagram' && status.instagramHomeUsageState === 'unknown') return 'Time unavailable';

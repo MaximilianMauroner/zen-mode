@@ -18,10 +18,11 @@ test('one reserved identity stamps app config and dependency metadata without ch
   try {
     writeFileSync(join(root, 'app.json'), JSON.stringify({ expo: { version: '0.1.5', android: { package: 'com.lab4code.test', versionCode: 7 } } }));
     writeFileSync(join(root, 'package.json'), JSON.stringify({ version: '0.1.5', dependencies: { expo: '57.0.23' } }));
-    stampRelease(root, '0.1.6', 8);
+    stampRelease(root, '0.1.6', 8, 'abcdef0123456789abcdef0123456789abcdef01');
     const app = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8')).expo;
     assert.equal(app.version, '0.1.6');
     assert.equal(app.android.versionCode, 8);
+    assert.equal(app.extra.commit, 'abcdef0');
     assert.equal(app.android.package, 'com.lab4code.test');
     const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
     assert.deepEqual(manifest.dependencies, { expo: '57.0.23' });

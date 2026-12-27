@@ -37,7 +37,7 @@ export function getFeedPresentation(status: ZenGuardStatus | null, feed: Feed, l
   if (feed === 'home' && status.instagramHomeUsageState === 'unknown') {
     return { statusLabel: 'Unavailable', detail: `${saved}. Instagram Home usage could not be verified; wait for Zen Mode to reconnect.`, tone: 'neutral' as const };
   }
-  const detail = feed === 'shorts' ? 'Watch one Short. Scrolling to another is blocked.' : feed === 'reels' ? `Wait ${status.instagramWaitSeconds}s, then watch for ${status.instagramReelsMinutes}m.` : feed === 'home' ? `${status.instagramHomeMinutes}m of home-feed viewing.` : 'The Explore grid cannot open.';
+  const detail = feed === 'shorts' ? 'Watch one Short. Scrolling to another is blocked.' : feed === 'reels' ? `A Reel from a message plays. Swipe on: wait ${status.instagramWaitSeconds}s, then ${status.instagramReelsMinutes}m of Reels. Other ways into Reels are closed.` : feed === 'home' ? `${status.instagramHomeMinutes}m of home-feed viewing.` : 'The Explore grid cannot open.';
   return { statusLabel: feed === 'explore' ? 'Blocked' : 'Limited', detail, tone: 'accent' as const };
 }
 

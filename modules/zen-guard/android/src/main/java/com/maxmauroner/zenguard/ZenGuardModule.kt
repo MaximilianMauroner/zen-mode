@@ -29,7 +29,8 @@ class ZenGuardModule : Module() {
       val instagramUsageState = visibleUsageState(instagramHome)
       val xUsageState = visibleUsageState(xHome)
       val instagramUsedMs = if (instagramUsageState == HomeFeedUsageState.UNKNOWN) 0L else instagramHome.usedMs
-      val xUsedMs = if (xHome.storageState == HomeFeedStorageState.AVAILABLE) xHome.usedMs else 0L
+      // After a reboot during a break the stored usage no longer says what is left.
+      val xUsedMs = if (xHome.storageState == HomeFeedStorageState.AVAILABLE && xHome.lockoutState != HomeFeedLockoutState.UNKNOWN) xHome.usedMs else 0L
       mapOf(
         "endScreen" to preferences.endScreen.name.lowercase(),
         "showRemainingTime" to preferences.showRemainingTime,

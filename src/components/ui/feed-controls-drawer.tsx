@@ -108,8 +108,8 @@ export function FeedControlsDrawer({ feed, onClose }: Props) {
             {isX ? <>
               <Section title={status?.allOfX ? 'Time in X' : 'Home feed'} status={homeTime ?? getFeedPresentation(status, 'xHome').statusLabel} first>
                 <Text className="text-support text-muted">{status?.allOfX
-                  ? 'All screens count, including messages, posts, search, and videos. Take one hour off when time runs out.'
-                  : 'Only Home counts today. Switch to all of X to include messages, posts, search, and videos. Your interval and one-hour break stay the same.'}</Text>
+                  ? 'All screens count, including messages, posts, search, and videos. Take one hour off when time runs out. An hour away also refills it.'
+                  : 'Only Home counts today. Switch to all of X to include messages, posts, search, and videos. Your interval and one-hour break stay the same. An hour away from Home also refills your time.'}</Text>
                 {status && !status.allOfX ? <PrimaryButton title="Count all of X" disabled={disabled} onPress={() => run(async () => {
                   await authorizeWeakening(false, 'count all of X', gate.request, enableAllXScreens);
                 })} /> : null}

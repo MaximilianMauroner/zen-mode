@@ -127,7 +127,7 @@ async function buildRelease() {
       `${reservation.version}-${reservation.versionCode}-${sha.slice(0, 12)}`);
     mkdirSync(output, { recursive: true });
     writeFileSync(join(output, 'release.json'), `${JSON.stringify(reservation, null, 2)}\n`);
-    stampRelease(sourceRoot, reservation.version, reservation.versionCode);
+    stampRelease(sourceRoot, reservation.version, reservation.versionCode, sha);
     const easPath = join(sourceRoot, 'eas.json');
     const config = JSON.parse(readFileSync(easPath, 'utf8'));
     config.cli = { ...config.cli, appVersionSource: 'local' };

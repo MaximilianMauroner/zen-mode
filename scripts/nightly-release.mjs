@@ -188,7 +188,7 @@ async function build() {
     }
     const config = profiles();
     Object.assign(process.env, preflightRelease(root));
-    stampRelease(root, record.version, record.versionCode);
+    stampRelease(root, record.version, record.versionCode, process.env.CHECKED_SHA);
     config.cli = { ...config.cli, appVersionSource: 'local' };
     writeFileSync(join(root, 'eas.json'), `${JSON.stringify(config, null, 2)}\n`);
     mkdirSync(logs, { recursive: true, mode: 0o700 });

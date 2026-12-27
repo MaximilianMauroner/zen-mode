@@ -34,7 +34,11 @@ test('a native expired-break snapshot presents the full next visit', () => {
 });
 
 test('an unobserved X interval does not claim a confident countdown', () => {
-  assert.equal(getHomeFeedTimeLabel({ ...active, xHomeUsageState: 'unknown' }, 'x'), 'Time unavailable');
+  assert.equal(getHomeFeedTimeLabel({ ...active, xHomeUsedMs: 0, xHomeUsageState: 'unknown' }, 'x'), 'Time unavailable');
+});
+
+test('a Home-only X timer keeps the last confirmed time after leaving Home', () => {
+  assert.equal(getHomeFeedTimeLabel({ ...active, xHomeUsageState: 'unknown' }, 'x'), 'Last confirmed 0:59 left');
 });
 
 test('an unavailable Instagram interval does not claim a confident countdown', () => {

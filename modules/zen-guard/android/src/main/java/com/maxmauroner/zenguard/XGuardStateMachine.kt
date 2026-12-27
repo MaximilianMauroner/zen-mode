@@ -108,6 +108,9 @@ internal class XGuardStateMachine {
       return
     }
     val now = nowMs?.coerceIn(0L, HOME_FEED_MAX_SAFE_TIMESTAMP_MS)
+    if (settings != null) restMs = settings.homeLockoutMs
+    // A finished rest clears the old time before it can be held against a lower allowance.
+    if (now != null) normalizeRest(now)
     if (homeLockoutState == HomeFeedLockoutState.NONE && now != null) {
       val chargedMs = chargeHomeTime(now)
       if (settings != null && homeElapsedMs >= settings.homeAllowanceMs.coerceAtLeast(0L)) {
@@ -231,6 +234,8 @@ internal class XGuardStateMachine {
     if (elapsedMsSince(nowMs, since) < restMs) return
     homeElapsedMs = 0L
     restingSinceMs = null
+    // Nothing is left to verify, so the full allowance can be shown.
+    homeObservationRequired = false
   }
 
   /**

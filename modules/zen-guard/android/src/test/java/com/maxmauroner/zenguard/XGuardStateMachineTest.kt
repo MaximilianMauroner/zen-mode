@@ -30,6 +30,29 @@ class XGuardStateMachineTest {
     }
   }
 
+  @Test fun `after an hour away the full time is shown as known`() {
+    val guard = XGuardStateMachine()
+    val settings = XSettings(homeAllowanceMs = 300_000L)
+    guard.next(XSurface.HOME, 0L, settings)
+    guard.markUnverifiableGap(180_000L, settings)
+
+    val rested = guard.homeRuntimeState(3_780_000L)
+    assertEquals(0L, rested.usedMs)
+    assertEquals(HomeFeedUsageState.PAUSED, rested.usageState)
+  }
+
+  @Test fun `a limit lowered after an hour away does not start a break`() {
+    val guard = XGuardStateMachine()
+    val settings = XSettings(homeAllowanceMs = 300_000L)
+    guard.next(XSurface.HOME, 0L, settings)
+    guard.pause(240_000L, settings)
+
+    val lowered = settings.copy(homeAllowanceMs = 180_000L)
+    guard.pause(3_900_000L, lowered)
+
+    assertEquals(XAction.NONE, guard.next(XSurface.HOME, 3_900_001L, lowered))
+  }
+
   @Test fun `a restart starts the hour over instead of guessing how long it was`() {
     val settings = XSettings(homeAllowanceMs = 300_000L)
     val before = XGuardStateMachine()

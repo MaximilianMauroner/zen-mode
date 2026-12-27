@@ -1,6 +1,10 @@
 import type { EnforcementStats, ZenGuardStatus } from './ZenGuardModule';
 
-class GuardPreview {
+/** A method missing here fails the type check, not the web preview at run time. */
+type EventMethods = 'addListener' | 'removeListener' | 'removeAllListeners' | 'emit' | 'listenerCount';
+type GuardApi = Omit<typeof import('./ZenGuardModule').default, EventMethods>;
+
+class GuardPreview implements GuardApi {
   async getStatus(): Promise<ZenGuardStatus> {
     return {
       available: false,
@@ -72,6 +76,12 @@ class GuardPreview {
   async setYouTubeSettings() {}
   async setXSettings() {}
   async setXObservationMode() {}
+  async enableAllXScreens() {}
+  async getRuleSnapshot() { return { now: Date.now(), revisions: {}, limits: [], intents: [], rolling: [], earn: [] }; }
+  async replaceRules() {}
+  async derivePasscode(): Promise<string> { throw new Error('Passcodes require Android.'); }
+  async getInstalledApps() { return []; }
+  async removePendingGuidedCaps() {}
   async hasCurrentConsent() { return false; }
   async acceptCurrentConsent() {}
   async setProtectionEnabled() {}

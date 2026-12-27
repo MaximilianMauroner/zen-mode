@@ -27,3 +27,11 @@ test('a reached cap says when the app is available again, over any time left', (
 test('shows supported apps before app usage has been read', () => {
   assert.deepEqual(getTodayRows(null, null).map((row) => row.label), ['YouTube', 'Instagram', 'X']);
 });
+
+test('a removed app with a saved limit keeps its row but opens the limit, not feed controls', () => {
+  const rows = getTodayRows(status, snapshot({ limits: [{ packageName: 'com.instagram.android', label: 'Instagram', minutes: 30, usedMs: 0 }] }));
+  const row = rows.find((entry) => entry.label === 'Instagram');
+  assert.equal(row.key, undefined);
+  assert.equal(row.feeds, undefined);
+  assert.match(row.time, /left today$/);
+});

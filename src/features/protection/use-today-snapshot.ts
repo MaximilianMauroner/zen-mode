@@ -1,9 +1,12 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
+import { Platform } from 'react-native';
 import { getRuleSnapshot } from './native';
 import { useScreenRead } from './use-protection-read';
 
 async function budgets() {
+  // App limits are only counted on Android; the preview module cannot read them.
+  if (Platform.OS !== 'android') return { kind: 'ready' as const, value: null };
   return { kind: 'ready' as const, value: await getRuleSnapshot() };
 }
 

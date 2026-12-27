@@ -33,7 +33,8 @@ export function getTodayRows(status: ZenGuardStatus | null, snapshot: RuleSnapsh
   const feed = (id: Parameters<typeof getFeedPresentation>[1]) => getFeedPresentation(status, id, loading).statusLabel;
 
   return [...names].map(([packageName, label]) => {
-    const key = SUPPORTED_APPS.find((app) => app.packageName === packageName)?.key;
+    // A removed app has no feeds to control, only its saved limit.
+    const key = SUPPORTED_APPS.find((app) => app.packageName === packageName && status?.appAvailability?.[app.key] !== 'absent')?.key;
     const cap = caps.find((rule) => rule.packageName === packageName);
     const visit = visits.find((rule) => rule.packageName === packageName);
     const window = rolling.find((rule) => rule.packageName === packageName);

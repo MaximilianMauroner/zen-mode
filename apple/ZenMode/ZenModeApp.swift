@@ -8,6 +8,22 @@ struct ZenModeApp: App {
     var body: some Scene { WindowGroup { Today() } }
 }
 
+// Stop times show minutes. A visit or rest can end between minute boundaries.
+private struct VisitSchedule: TimelineSchedule {
+    let visit: Visit?
+
+    func entries(from startDate: Date, mode: TimelineScheduleMode) -> some Sequence<Date> {
+        sequence(first: startDate) { date in
+            let minute = floor(date.timeIntervalSinceReferenceDate / 60) + 1
+            let nextMinute = Date(timeIntervalSinceReferenceDate: minute * 60)
+            guard let visit else { return nextMinute }
+            if date < visit.end { return min(nextMinute, visit.end) }
+            if date < visit.available { return min(nextMinute, visit.available) }
+            return nextMinute
+        }
+    }
+}
+
 struct Today: View {
     @Environment(\.scenePhase) private var phase
     @ObservedObject private var authorization = AuthorizationCenter.shared
@@ -98,7 +114,7 @@ struct Today: View {
             .navigationTitle("Today")
         } detail: {
             if let rule = plan.rules.first(where: { $0.id == selected }), authorization.authorizationStatus.allowsVisits {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+                TimelineView(VisitSchedule(visit: rule.visit)) { context in
                     Form {
                         Section {
                             Label(rule.token).font(.headline)

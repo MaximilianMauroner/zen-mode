@@ -3,7 +3,6 @@ package com.maxmauroner.zenguard
 import android.accessibilityservice.AccessibilityService
 import android.graphics.PixelFormat
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -70,12 +69,14 @@ internal class XBreakOverlay(
       setPadding(dp(28), dp(48), dp(28), dp(48))
       setBackgroundColor(service.getColor(R.color.zen_night))
     }
-    body.addView(TextView(service).apply {
+    val title = TextView(service).apply {
       text = service.getString(R.string.zen_guard_x_home_title)
       textSize = 28f
       setTypeface(typeface, Typeface.BOLD)
       setTextColor(service.getColor(R.color.zen_copy))
-    })
+    }
+    body.addView(title)
+    body.setOverlayTitle(title)
     body.addView(TextView(service).apply {
       text = detail
       textSize = 15f
@@ -97,10 +98,7 @@ internal class XBreakOverlay(
       textSize = 16f
       minimumHeight = dp(54)
       setTextColor(service.getColor(R.color.zen_on_accent))
-      background = GradientDrawable().apply {
-        cornerRadius = dp(16).toFloat()
-        setColor(service.getColor(R.color.zen_accent))
-      }
+      background = overlayButtonBackground(primary = true, outlined = false)
       setOnClickListener { onLeave() }
     }, LinearLayout.LayoutParams(-1, -2))
     root = body

@@ -77,6 +77,7 @@ test('YouTube Home hides the Shorts tab and leaves the other tabs and Home conte
   const hiddenTabs = tabs.filter((tab) => window.getComputedStyle(tab).display === 'none');
   assert.deepEqual(hiddenTabs.map((tab) => tab.textContent.trim()), ['Shorts']);
   assert.equal(tabs[1].isConnected, true);
+  assert.equal(document.querySelector('[data-zen-shorts-notice]'), null);
   assert.notEqual(window.getComputedStyle(document.querySelector('ytm-feed-nudge-renderer')).display, 'none');
 });
 
@@ -149,6 +150,9 @@ test('the rules follow YouTube SPA changes and restore the old display style', a
   const carousel = document.querySelector('shorts-carousel');
   assert.equal(window.getComputedStyle(carousel).display, 'none');
   assert.equal(tab.getAttribute('style'), formerStyle);
+  const notice = document.querySelector('[data-zen-shorts-notice]');
+  assert.equal(notice?.getAttribute('role'), 'status');
+  assert.equal(notice.querySelector('a').getAttribute('href'), '/');
 
   window.history.pushState(null, '', '/watch?v=8yb5NYP5bf8');
   document.body.append(document.createElement('div'));
@@ -156,6 +160,7 @@ test('the rules follow YouTube SPA changes and restore the old display style', a
 
   assert.equal(carousel.hasAttribute('style'), false);
   assert.equal(carousel.isConnected, true);
+  assert.equal(notice.isConnected, false);
 
   window.history.pushState(null, '', shortsUrl);
   document.body.append(document.createElement('div'));

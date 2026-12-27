@@ -40,7 +40,7 @@ Set feed rules in grouped controls for YouTube, Instagram, and X:
 - Instagram Reels: pause before Reels and set a viewing window;
 - Instagram Home: take a break after a chosen amount of viewing;
 - Instagram Explore: block Explore or leave it available;
-- X Home: take breaks after a chosen interval; and
+- X: take breaks after a chosen interval across all screens in X (or keep Home-only breaks when upgrading); and
 - X videos: allow one video per visit, then block video scrolling.
 
 Turn on adult-site blocking for supported browsers. Zen Mode includes a local

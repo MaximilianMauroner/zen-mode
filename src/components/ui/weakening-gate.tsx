@@ -75,7 +75,11 @@ export function useWeakeningGate() {
     setFeedback('');
   };
 
-  return { session, action, answer, feedback, checking, setAnswer, request, submit, alternate, finish };
+  const drawerAccessibility = {
+    accessibilityElementsHidden: Boolean(session),
+    importantForAccessibility: session ? 'no-hide-descendants' : 'auto',
+  } as const;
+  return { drawerAccessibility, session, action, answer, feedback, checking, setAnswer, request, submit, alternate, finish };
 }
 
 type Gate = ReturnType<typeof useWeakeningGate>;
@@ -163,6 +167,6 @@ export function WeakeningGateDialog({ gate, embedded = false }: { gate: Gate; em
       </SafeAreaView>
     </KeyboardAvoidingView>
   );
-  if (embedded) return <View className="absolute inset-0">{content}</View>;
+  if (embedded) return <View accessibilityViewIsModal className="absolute inset-0">{content}</View>;
   return <Modal visible transparent animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={() => gate.finish(false)} statusBarTranslucent>{content}</Modal>;
 }

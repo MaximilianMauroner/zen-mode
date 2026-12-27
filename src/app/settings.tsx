@@ -123,7 +123,7 @@ export default function SettingsScreen() {
       <View className="gap-3">
         <Text accessibilityRole="header" className="text-title font-semibold text-copy">About</Text>
         <RowGroup>
-          <Row label="Zen Mode" detail="Version installed on this device" value={Constants.expoConfig?.version ?? 'Unknown'} />
+          <Row label="Zen Mode" detail="Version installed on this device" value={[Constants.expoConfig?.version ?? 'Unknown', Constants.expoConfig?.extra?.commit].filter(Boolean).join(' · ')} />
           <Row label="View statistics" disabled={busy} onPress={() => router.navigate('/stats')} />
           <Row label="Privacy" disabled={busy} onPress={() => router.navigate('/privacy')} />
           {diagnosticsAvailable ? <Row label="Diagnostic recording" detail="Record and review local guard events" disabled={busy} onPress={() => router.navigate('/diagnostics')} /> : null}

@@ -10,12 +10,14 @@ export function releaseIdentity(version, versionCode) {
   return { version, versionCode };
 }
 
-export function stampRelease(root, version, versionCode) {
+export function stampRelease(root, version, versionCode, sha) {
   const reserved = releaseIdentity(version, versionCode);
   const appPath = resolve(root, 'app.json');
   const app = JSON.parse(readFileSync(appPath, 'utf8'));
   app.expo.version = reserved.version;
   app.expo.android.versionCode = reserved.versionCode;
+  // Release builds may run without .git, so the commit travels with the version.
+  if (sha) app.expo.extra = { ...app.expo.extra, commit: sha.slice(0, 7) };
   writeFileSync(appPath, `${JSON.stringify(app, null, 2)}\n`);
   const packagePath = resolve(root, 'package.json');
   const manifest = JSON.parse(readFileSync(packagePath, 'utf8'));
@@ -26,5 +28,5 @@ export function stampRelease(root, version, versionCode) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = fileURLToPath(new URL('..', import.meta.url));
-  console.log(JSON.stringify(stampRelease(root, process.argv[2], Number(process.argv[3]))));
+  console.log(JSON.stringify(stampRelease(root, process.argv[2], Number(process.argv[3]), process.argv[4])));
 }

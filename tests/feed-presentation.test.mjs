@@ -84,5 +84,5 @@ test('an unobserved X feed still reports the blocker that outranks it', () => {
 });
 
 test('the Reels text names what starts the wait', () => {
-  assert.match(getFeedPresentation(active, 'reels').detail, /from a message.*Swipe on: wait 15s.*Reels tab stays closed/);
+  assert.match(getFeedPresentation(active, 'reels').detail, /from a message.*Swipe on: wait 15s.*Other ways into Reels are closed/);
 });

@@ -71,6 +71,28 @@ class OverlayAttachmentTest {
     pause.hide()
   }
 
+  @Test fun `remaining time announces once per final minute including a new short visit`() {
+    val manager = shadowOf(service.getSystemService(android.view.accessibility.AccessibilityManager::class.java))
+    manager.setEnabled(true)
+    fun announcements() = manager.sentAccessibilityEvents.count { it.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT }
+    var remaining: Long? = 90_000L
+    val timer = RemainingTimeOverlay(service, { true }, { remaining })
+    fun refresh(time: Long?, expected: Int) {
+      remaining = time
+      timer.refresh()
+      runLayoutPass()
+      assertEquals(expected, announcements())
+    }
+    refresh(90_000L, 0)
+    refresh(60_000L, 1)
+    refresh(59_000L, 1)
+    refresh(null, 1)
+    refresh(45_000L, 2)
+    refresh(70_000L, 2)
+    refresh(60_000L, 3)
+    timer.stop()
+  }
+
   private lateinit var context: Context
   private lateinit var controller: ServiceController<ZenGuardAccessibilityService>
   private val service get() = controller.get()

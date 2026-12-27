@@ -21,6 +21,8 @@ internal class RemainingTimeOverlay(
   private val tick = Runnable { refresh() }
   private var root: TextView? = null
 
+  private var announcedOneMinute = false
+
   fun refresh() {
     if (!enabled()) {
       stop()
@@ -46,6 +48,7 @@ internal class RemainingTimeOverlay(
     val existing = root
     if (existing != null) {
       if (existing.text.toString() != label) existing.text = label
+      announceIfNeeded(existing, remainingMs)
       return
     }
     val view = TextView(service).apply {
@@ -73,6 +76,7 @@ internal class RemainingTimeOverlay(
       y = dp(8)
     }
     root = view
+    view.doOnFirstAttach { if (root === view) announceIfNeeded(view, remainingMs) }
     try {
       manager.addView(view, params)
     } catch (_: RuntimeException) {
@@ -81,7 +85,16 @@ internal class RemainingTimeOverlay(
     }
   }
 
+  private fun announceIfNeeded(view: TextView, remainingMs: Long) {
+    if (remainingMs > 60_000L) announcedOneMinute = false
+    if (view.isAttachedToWindow && remainingMs in 1L..60_000L && !announcedOneMinute) {
+      announcedOneMinute = true
+      view.announceForAccessibility(view.text)
+    }
+  }
+
   private fun hide() {
+    announcedOneMinute = false
     val old = root ?: return
     root = null
     try {

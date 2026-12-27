@@ -6,9 +6,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.lang.management.ManagementFactory
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.FutureTask
 
 class HomeFeedStatusStoreTest {
   @Before
@@ -110,7 +110,7 @@ class HomeFeedStatusStoreTest {
     assertEquals(HomeFeedStorageState.AVAILABLE, store(persistence, boot = 7L).x(300L).storageState)
   }
 
-  @Test fun `reader waits for another store journal transaction`() {
+  @Test(timeout = 30_000L) fun `reader waits for another store journal transaction`() {
     val persistence = FakePersistence()
     val writer = store(persistence, boot = 7L)
     val reader = store(persistence, boot = 7L)
@@ -118,23 +118,31 @@ class HomeFeedStatusStoreTest {
     val pendingWritten = CountDownLatch(1)
     val allowWriter = CountDownLatch(1)
     persistence.pauseNextIntegrityCommit = pendingWritten to allowWriter
-    val writeThread = Thread {
-      writer.recordX(HomeFeedRuntimeState(24_000L, null, capturedAtElapsedMs = 200L))
-    }
-    val readResult = AtomicReference<HomeFeedStatus?>()
+    val write = FutureTask { writer.recordX(HomeFeedRuntimeState(24_000L, null, capturedAtElapsedMs = 200L)) }
+    val read = FutureTask { reader.x(300L) }
+    val writeThread = Thread(write)
+    val readThread = Thread(read)
+    val threads = ManagementFactory.getThreadMXBean()
     writeThread.start()
-    assertTrue(pendingWritten.await(2, TimeUnit.SECONDS))
-    val readThread = Thread { readResult.set(reader.x(300L)) }
-    readThread.start()
-    Thread.sleep(50L)
-    assertTrue("reader must remain serialized behind pending journal write", readThread.isAlive)
+    try {
+      pendingWritten.await()
+      readThread.start()
+      // A live reader may not have run yet. Verify that it is waiting on this writer's monitor.
+      while (true) {
+        val info = threads.getThreadInfo(readThread.id)
+        if (info?.threadState == Thread.State.BLOCKED && info.lockOwnerId == writeThread.id) break
+        assertFalse("reader passed the pending journal write", read.isDone)
+        Thread.sleep(1L)
+      }
+    } finally {
+      allowWriter.countDown()
+      writeThread.join()
+      readThread.join()
+    }
 
-    allowWriter.countDown()
-    writeThread.join(2_000L)
-    readThread.join(2_000L)
-
-    assertEquals(HomeFeedStorageState.AVAILABLE, readResult.get()?.storageState)
-    assertEquals(24_000L, readResult.get()?.usedMs)
+    assertTrue(write.get())
+    assertEquals(HomeFeedStorageState.AVAILABLE, read.get().storageState)
+    assertEquals(24_000L, read.get().usedMs)
   }
 
   @Test fun `failed status write remains unavailable after process death`() {
@@ -479,7 +487,7 @@ class HomeFeedStatusStoreTest {
       pauseNextIntegrityCommit?.also { (entered, proceed) ->
         pauseNextIntegrityCommit = null
         entered.countDown()
-        proceed.await(2, TimeUnit.SECONDS)
+        proceed.await()
       }
       if (!integrityCommitResult) return false
       values.forEach { (key, value) ->

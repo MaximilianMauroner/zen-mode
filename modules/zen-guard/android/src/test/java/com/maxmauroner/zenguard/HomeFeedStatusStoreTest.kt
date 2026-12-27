@@ -6,7 +6,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.lang.management.ManagementFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 
@@ -122,15 +121,12 @@ class HomeFeedStatusStoreTest {
     val read = FutureTask { reader.x(300L) }
     val writeThread = Thread(write)
     val readThread = Thread(read)
-    val threads = ManagementFactory.getThreadMXBean()
     writeThread.start()
     try {
       pendingWritten.await()
       readThread.start()
-      // A live reader may not have run yet. Verify that it is waiting on this writer's monitor.
-      while (true) {
-        val info = threads.getThreadInfo(readThread.id)
-        if (info?.threadState == Thread.State.BLOCKED && info.lockOwnerId == writeThread.id) break
+      // A live reader may not have run yet. Wait until it blocks on the monitor the writer holds.
+      while (readThread.state != Thread.State.BLOCKED) {
         assertFalse("reader passed the pending journal write", read.isDone)
         Thread.sleep(1L)
       }

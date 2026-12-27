@@ -2,6 +2,7 @@ package com.maxmauroner.zenguard
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.graphics.drawable.StateListDrawable
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
@@ -37,6 +38,39 @@ import java.time.Duration
 @Config(sdk = [35], shadows = [OverlayAttachmentTest.SiteWindowManager::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class OverlayAttachmentTest {
+  @Test fun `blocking panes name themselves and show keyboard focus on every action`() {
+    fun descendants(view: View): List<View> = listOf(view) + if (view is ViewGroup) {
+      (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) }
+    } else emptyList()
+
+    fun checkPane(): List<View> {
+      runLayoutPass()
+      val pane = siteViews().single()
+      assertTrue(!pane.accessibilityPaneTitle.isNullOrBlank())
+      val views = descendants(pane)
+      val buttons = views.filterIsInstance<Button>()
+      assertTrue(buttons.isNotEmpty())
+      for (button in buttons) {
+        val states = button.background as StateListDrawable
+        states.state = intArrayOf()
+        val resting = states.current
+        states.state = intArrayOf(android.R.attr.state_focused)
+        assertTrue(resting !== states.current)
+      }
+      return views
+    }
+
+    val ask = AppRuleOverlay(service)
+    ask.showAsk(NOTES, "Notes", listOf(5, 10), System.currentTimeMillis(), null, {}, {}, {})
+    val mark = checkPane().filterIsInstance<ZenStillMarkView>().single()
+    assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, mark.importantForAccessibility)
+    ask.hide()
+    val pause = XBreakOverlay(service, {}, {})
+    pause.show(5, android.os.SystemClock.elapsedRealtime() + 60_000L) {}
+    checkPane()
+    pause.hide()
+  }
+
   private lateinit var context: Context
   private lateinit var controller: ServiceController<ZenGuardAccessibilityService>
   private val service get() = controller.get()

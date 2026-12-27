@@ -21,3 +21,15 @@ test('native overlay colors mirror src/theme/palette.json', () => {
     'Change src/theme/palette.json and zen_guard_colors.xml together so the overlays match the app.',
   );
 });
+
+test('control borders have at least 3:1 contrast on panels', () => {
+  function luminance(hex) {
+    const [r, g, b] = hex.slice(1).match(/../g).map((pair) => {
+      const c = parseInt(pair, 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  const ratio = (luminance(palette.line2) + 0.05) / (luminance(palette.panel) + 0.05);
+  assert.ok(ratio >= 3, `Border contrast was ${ratio}:1`);
+});

@@ -17,6 +17,7 @@ globalThis.installZenModeFeedRules = function (document, settings) {
         + ' > ytm-pivot-bar-item-renderer:has(> .pivot-shorts[role="tab"])',
     },
     {
+      showNotice: true,
       path: /^\/shorts\/[\w-]{11}\/?$/,
       selector: 'body.page-shorts.shorts-carousel > #player-container-id > #player-shorts-container'
         + ' shorts-page.shorts-page > shorts-carousel.ytShortsCarouselHost:has(ytm-reel-player-overlay-renderer)',
@@ -28,6 +29,7 @@ globalThis.installZenModeFeedRules = function (document, settings) {
   function restore() {
     if (!hidden) return;
     const { element, display, priority, hadStyle } = hidden;
+    hidden.notice?.remove();
     hidden = undefined;
     if (element.style.display !== 'none' || element.style.getPropertyPriority('display') !== 'important') return;
     element.style.setProperty('display', display, priority);
@@ -53,6 +55,23 @@ globalThis.installZenModeFeedRules = function (document, settings) {
 
     hidden = { element, display, priority, hadStyle: element.hasAttribute('style') };
     style.setProperty('display', 'none', 'important');
+    if (rule.showNotice) {
+      const notice = document.createElement('section');
+      notice.setAttribute('data-zen-shorts-notice', '');
+      notice.setAttribute('role', 'status');
+      notice.setAttribute('aria-live', 'polite');
+      notice.style.cssText = 'padding: 48px 16px; text-align: center; font: 16px/1.5 system-ui; color: inherit';
+      const heading = document.createElement('h2');
+      heading.textContent = 'Shorts blocked by Zen Mode';
+      heading.style.cssText = 'font: bold 20px/1.4 system-ui; margin: 0 0 16px';
+      const link = document.createElement('a');
+      link.href = '/';
+      link.textContent = 'Back to YouTube';
+      link.style.cssText = 'color: inherit; text-decoration: underline; padding: 12px';
+      notice.append(heading, link);
+      hidden.notice = notice;
+      element.after(notice);
+    }
   }
 
   function scheduleUpdate() {

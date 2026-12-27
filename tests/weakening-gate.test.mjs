@@ -62,6 +62,9 @@ test('a wrong passcode leaves the embedded dialog open with an announced error',
   const input = () => find(render().dialog, (props) => props.label === 'Current passcode');
   const submit = () => find(render().dialog, (props) => props.title === 'Continue').onPress();
 
+  assert.equal(render().gate.drawerAccessibility.accessibilityElementsHidden, true);
+  assert.equal(render().gate.drawerAccessibility.importantForAccessibility, 'no-hide-descendants');
+  assert.equal(render().dialog.props.accessibilityViewIsModal, true);
   assert.equal(input().autoFocus, true);
   input().onChangeText('wrong code');
   await submit();
@@ -73,4 +76,6 @@ test('a wrong passcode leaves the embedded dialog open with an announced error',
   await submit();
   assert.equal(await result, 'correct code');
   assert.equal(render().dialog, null);
+  assert.equal(render().gate.drawerAccessibility.accessibilityElementsHidden, false);
+  assert.equal(render().gate.drawerAccessibility.importantForAccessibility, 'auto');
 });

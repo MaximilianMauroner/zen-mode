@@ -6,7 +6,6 @@ import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
 import android.graphics.PixelFormat
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.provider.Settings
 import android.text.format.DateFormat
@@ -176,6 +175,7 @@ internal class AppRuleOverlay(
       WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT,
     )
     root = container
+    container.setOverlayTitle(title)
     container.doOnFirstAttach { if (root === container) onAttached() }
     try {
       windowManager.addView(container, params)
@@ -239,6 +239,7 @@ internal class AppRuleOverlay(
       if (mode == AppRuleOverlayMode.ASK) showEndTimes(nowWallMs)
       if (isLimit) {
         titleView?.text = titleText(limitTitle, service.getColor(R.color.zen_accent))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) root?.accessibilityPaneTitle = titleView?.text
         descriptionView?.text = limitDetail
       }
       return
@@ -279,7 +280,7 @@ internal class AppRuleOverlay(
       LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
     ))
 
-    val mark = ZenStillMarkView(service)
+    val mark = ZenStillMarkView(service).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
     val markWrapper = LinearLayout(service).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_HORIZONTAL
@@ -362,6 +363,7 @@ internal class AppRuleOverlay(
       PixelFormat.TRANSLUCENT,
     )
     root = container
+    container.setOverlayTitle(title)
     container.doOnFirstAttach { if (root === container) onAttached() }
     try {
       windowManager.addView(container, params)
@@ -438,27 +440,8 @@ internal class AppRuleOverlay(
     stateListAnimator = null
     elevation = 0f
     setPadding(dp(20), dp(12), dp(20), dp(12))
-    if (primary) {
-      setTextColor(service.getColor(R.color.zen_on_accent))
-      background = roundedBackground(
-        service.getColor(R.color.zen_accent),
-        service.getColor(R.color.zen_accent),
-        dp(16).toFloat(),
-      )
-    } else {
-      setTextColor(service.getColor(R.color.zen_copy))
-      background = roundedBackground(
-        service.getColor(R.color.zen_panel2),
-        service.getColor(R.color.zen_line2),
-        dp(16).toFloat(),
-      )
-    }
-  }
-
-  private fun roundedBackground(fill: Int, stroke: Int, radius: Float = dp(14).toFloat()) = GradientDrawable().apply {
-    setColor(fill)
-    cornerRadius = radius
-    setStroke(dp(1), stroke)
+    setTextColor(service.getColor(if (primary) R.color.zen_on_accent else R.color.zen_copy))
+    background = overlayButtonBackground(primary)
   }
 
   private fun dp(value: Int): Int = (value * service.resources.displayMetrics.density).roundToInt()

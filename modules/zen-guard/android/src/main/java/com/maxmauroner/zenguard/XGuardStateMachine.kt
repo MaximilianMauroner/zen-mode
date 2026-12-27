@@ -54,12 +54,10 @@ internal class XGuardStateMachine {
       homeLockoutState = HomeFeedLockoutState.NONE
       unknownLockoutSinceMs = null
       homeObservationRequired = false
-    } else if (!counts && surface == XSurface.POST) {
+    } else if (!counts) {
+      // Leaving Home pauses the allowance. Only a finished break gives it back.
       pause(now, settings)
       if (!storageUnavailable) homeObservationRequired = false
-    } else if (!counts) {
-      resetHomeSession()
-      homeObservationRequired = false
     }
     if (surface != XSurface.VIDEO && surface != XSurface.UNKNOWN) lastVideoExitAt = null
     if (counts && settings.homeEnabled) {
